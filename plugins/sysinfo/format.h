@@ -24,5 +24,8 @@
 char *sysinfo_format_uptime(gint64 uptime);
 char *sysinfo_format_memory(guint64 totalmem, guint64 freemem);
 char *sysinfo_format_disk(guint64 total, guint64 free);
+char *sysinfo_format_usage (guint64 total, guint64 available);
+char *sysinfo_join_ptr_array (GPtrArray *items, const char *separator);
+void sysinfo_ptr_array_add_unique (GPtrArray *items, const char *value, gboolean ignore_case);
 
 #endif

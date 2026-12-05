@@ -23,6 +23,8 @@
 	*/
 
 #import <Cocoa/Cocoa.h>
+#include <IOKit/IOKitLib.h>
+#include <string.h>
 
 #include <sys/sysctl.h>
 #include <mach/mach.h>
@@ -38,6 +40,7 @@
 
 #include "format.h"
 #include "df.h"
+#include "sysinfo-backend.h"
 
 static char *
 get_os (void)
@@ -48,10 +51,7 @@ get_os (void)
 		return NULL;
 	NSString *version = [systemversion objectForKey:@"ProductUserVisibleVersion"];
 	if (!version)
-	{
-		[build release];
 		return NULL;
-	}
 
 	NSDictionary *profiler = [NSDictionary dictionaryWithContentsOfFile:[@"~/Library/Preferences/com.apple.SystemProfiler.plist" stringByExpandingTildeInPath]];
 	NSDictionary *names = [profiler objectForKey:@"OS Names"];
@@ -65,18 +65,11 @@ get_os (void)
 			break;
 		}
 	}
-	[build release];
-
+	/* Dictionary values are borrowed; releasing them would over-release. */
 	if (!os_name)
-	{
-		[version release];
 		return NULL;
-	}
 
-	char *ret = g_strdup_printf ("%s %s", [os_name UTF8String], [version UTF8String]);
-	[version release];
-
-	return ret;
+	return g_strdup_printf ("%s %s", [os_name UTF8String], [version UTF8String]);
 }
 
 static char *
@@ -99,10 +92,19 @@ get_os_fallback (void)
 	return g_strdup_printf ("OS X %ld.%ld.%ld", version.majorVersion, version.minorVersion, version.patchVersion);
 #endif
 }
+static char *os_str;
+static char *gpu_str;
+
+void
+sysinfo_backend_reset_cache (void)
+{
+	g_clear_pointer (&os_str, g_free);
+	g_clear_pointer (&gpu_str, g_free);
+}
+
 char *
 sysinfo_backend_get_os(void)
 {
-	static char *os_str = NULL;
 	if (!os_str)
 	{
 		os_str = get_os();
@@ -210,9 +212,14 @@ get_gpu(void)
 		}
 
 		const void *class = CFDictionaryGetValue(serviceDictionary, @"class-code");
-		if (!class || *(guint32*)CFDataGetBytePtr(class) != 0x30000) /* DISPLAY_VGA */
+		guint32 class_code = 0;
+		if (class && CFGetTypeID (class) == CFDataGetTypeID () &&
+			CFDataGetLength (class) >= sizeof (class_code))
+			memcpy (&class_code, CFDataGetBytePtr (class), sizeof (class_code));
+		if (GUINT32_FROM_LE (class_code) != 0x30000) /* DISPLAY_VGA */
 		{
 			CFRelease(serviceDictionary);
+			IOObjectRelease (serviceObject);
 			continue;
 		}
 
@@ -228,7 +235,9 @@ get_gpu(void)
 		}
 
 		CFRelease(serviceDictionary);
+		IOObjectRelease (serviceObject);
 	}
+	IOObjectRelease (entry_iterator);
 
 	if (gpu_list->len == 0)
 	{
@@ -250,11 +259,17 @@ get_gpu(void)
 char *
 sysinfo_backend_get_gpu(void)
 {
-	static char *gpu_str = NULL;
 	if (!gpu_str)
 		gpu_str = get_gpu();
 
 	return g_strdup (gpu_str);
+}
+
+char *
+sysinfo_backend_get_chipset (void)
+{
+	/* No chipset detector exists in the legacy macOS backend. */
+	return NULL;
 }
 
 char *

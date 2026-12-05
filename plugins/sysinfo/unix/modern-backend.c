@@ -1,0 +1,1058 @@
+/*
+ * Modern Linux SysInfo backend for ZoiteChat.
+ *
+ * Uses native kernel/sysfs interfaces and caches static hardware data.
+ */
+
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/statvfs.h>
+#include <sys/utsname.h>
+#include <unistd.h>
+
+#include <glib.h>
+
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#if defined(USE_GTK_FRONTEND)
+#include <gdk/gdk.h>
+#endif
+
+#ifdef HAVE_LIBPCI
+#include <pci/pci.h>
+#endif
+
+#include "../format.h"
+#include "../sysinfo-backend.h"
+#include "memory.h"
+
+#define SYSINFO_SEP " \xC2\xB7 "
+
+typedef struct
+{
+	char *os;
+	char *cpu;
+	char *gpu;
+	char *chipset;
+	char *sound;
+	GHashTable *pci_names;
+} LinuxStaticSnapshot;
+
+/* Sysinfo callbacks and plugin teardown run on the client thread. */
+static LinuxStaticSnapshot snapshot;
+static gboolean os_initialized;
+static gboolean cpu_initialized;
+static gboolean pci_initialized;
+static gboolean sound_initialized;
+
+void
+sysinfo_backend_reset_cache (void)
+{
+	g_clear_pointer (&snapshot.os, g_free);
+	g_clear_pointer (&snapshot.cpu, g_free);
+	g_clear_pointer (&snapshot.gpu, g_free);
+	g_clear_pointer (&snapshot.chipset, g_free);
+	g_clear_pointer (&snapshot.sound, g_free);
+	g_clear_pointer (&snapshot.pci_names, g_hash_table_unref);
+	os_initialized = FALSE;
+	cpu_initialized = FALSE;
+	pci_initialized = FALSE;
+	sound_initialized = FALSE;
+}
+
+static char *read_trimmed_file (const char *path);
+static gboolean read_hex_file (const char *path, guint *value);
+#define join_ptr_array sysinfo_join_ptr_array
+#define ptr_array_add_unique(items, value) sysinfo_ptr_array_add_unique ((items), (value), FALSE)
+static char *read_os_pretty_name (void);
+static char *read_cpu_model (void);
+static guint count_physical_cores (void);
+static char *build_cpu_string (void);
+static char *build_sound_string (void);
+static void scan_pci_devices (void);
+static void ensure_os_snapshot (void);
+static void ensure_cpu_snapshot (void);
+static void ensure_pci_snapshot (void);
+static void ensure_sound_snapshot (void);
+#define format_usage sysinfo_format_usage
+static char *read_driver_name (const char *interface_path);
+
+static char *
+read_trimmed_file (const char *path)
+{
+	char *contents = NULL;
+	gsize length = 0;
+
+	if (!g_file_get_contents (path, &contents, &length, NULL))
+	{
+		return NULL;
+	}
+
+	g_strstrip (contents);
+	if (contents[0] == '\0')
+	{
+		g_free (contents);
+		return NULL;
+	}
+
+	return contents;
+}
+
+static gboolean
+read_hex_file (const char *path, guint *value)
+{
+	char *contents;
+	char *end = NULL;
+	guint64 parsed;
+
+	contents = read_trimmed_file (path);
+	if (!contents)
+	{
+		return FALSE;
+	}
+
+	errno = 0;
+	parsed = g_ascii_strtoull (contents, &end, 16);
+	if (errno != 0 || end == contents || *end != '\0' || parsed > G_MAXUINT || contents[0] == '-')
+	{
+		g_free (contents);
+		return FALSE;
+	}
+
+	*value = (guint) parsed;
+	g_free (contents);
+	return TRUE;
+}
+
+static char *
+unquote_os_release_value (const char *value)
+{
+	char *copy;
+	gsize len;
+
+	if (!value)
+	{
+		return NULL;
+	}
+
+	copy = g_strdup (value);
+	g_strstrip (copy);
+	len = strlen (copy);
+
+	if (len >= 2 &&
+		((copy[0] == '"' && copy[len - 1] == '"') ||
+		 (copy[0] == '\'' && copy[len - 1] == '\'')))
+	{
+		copy[len - 1] = '\0';
+		memmove (copy, copy + 1, len - 1);
+	}
+
+	return copy;
+}
+
+static char *
+read_pretty_name_from_os_release (const char *path)
+{
+	char *contents = NULL;
+	char **lines;
+	char *result = NULL;
+	guint i;
+
+	if (!g_file_get_contents (path, &contents, NULL, NULL))
+	{
+		return NULL;
+	}
+
+	lines = g_strsplit (contents, "\n", -1);
+	for (i = 0; lines[i] != NULL; i++)
+	{
+		if (g_str_has_prefix (lines[i], "PRETTY_NAME="))
+		{
+			result = unquote_os_release_value (lines[i] + strlen ("PRETTY_NAME="));
+			break;
+		}
+	}
+
+	g_strfreev (lines);
+	g_free (contents);
+	return result;
+}
+
+static char *
+read_os_pretty_name (void)
+{
+	char *pretty = NULL;
+
+	/* Flatpak always exposes this file, without host filesystem access. */
+	pretty = read_pretty_name_from_os_release ("/run/host/os-release");
+	if (!pretty)
+	{
+		pretty = read_pretty_name_from_os_release ("/run/host/etc/os-release");
+	}
+
+	/* Keep the plugin buildable with the project's GLib 2.36 minimum. */
+#if GLIB_CHECK_VERSION(2, 64, 0) && GLIB_VERSION_MAX_ALLOWED >= GLIB_VERSION_2_64
+	if (!pretty)
+	{
+		pretty = g_get_os_info (G_OS_INFO_KEY_PRETTY_NAME);
+	}
+#endif
+
+	if (!pretty)
+	{
+		pretty = read_pretty_name_from_os_release ("/etc/os-release");
+	}
+	if (!pretty)
+	{
+		pretty = read_pretty_name_from_os_release ("/usr/lib/os-release");
+	}
+
+	return pretty ? pretty : g_strdup ("Linux");
+}
+
+static char *
+read_cpu_model (void)
+{
+	FILE *fp;
+	char line[1024];
+	static const char *keys[] = {
+		"model name",
+		"Hardware",
+		"Processor",
+		"cpu model",
+		"Model Name",
+		NULL
+	};
+
+	fp = fopen ("/proc/cpuinfo", "r");
+	if (fp)
+	{
+		while (fgets (line, sizeof (line), fp) != NULL)
+		{
+			char *colon = strchr (line, ':');
+			guint i;
+
+			if (!colon)
+			{
+				continue;
+			}
+
+			*colon = '\0';
+			g_strstrip (line);
+			for (i = 0; keys[i] != NULL; i++)
+			{
+				if (g_ascii_strcasecmp (line, keys[i]) == 0)
+				{
+					char *value = g_strdup (colon + 1);
+					char *endptr = NULL;
+					g_strstrip (value);
+
+					/*
+					 * On x86 /proc/cpuinfo starts with `processor : 0`.
+					 * `Processor` is also a useful model key on some ARM systems,
+					 * so only reject it when the value is purely a CPU index.
+					 */
+					if (g_ascii_strcasecmp (keys[i], "Processor") == 0 && value[0] != '\0')
+					{
+						g_ascii_strtoull (value, &endptr, 10);
+						if (endptr && endptr != value && *endptr == '\0')
+						{
+							g_free (value);
+							continue;
+						}
+					}
+
+					if (value[0] != '\0')
+					{
+						fclose (fp);
+						return value;
+					}
+					g_free (value);
+				}
+			}
+		}
+		fclose (fp);
+	}
+
+	if (g_file_test ("/sys/firmware/devicetree/base/model", G_FILE_TEST_IS_REGULAR))
+	{
+		char *model = read_trimmed_file ("/sys/firmware/devicetree/base/model");
+		if (model)
+		{
+			return model;
+		}
+	}
+
+	return g_strdup ("Unknown CPU");
+}
+
+static guint
+count_physical_cores (void)
+{
+	GDir *dir;
+	const char *entry;
+	GHashTable *cores;
+	guint count;
+
+	dir = g_dir_open ("/sys/devices/system/cpu", 0, NULL);
+	if (!dir)
+	{
+		return 0;
+	}
+
+	cores = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	while ((entry = g_dir_read_name (dir)) != NULL)
+	{
+		char *package_path;
+		char *core_path;
+		char *package_id;
+		char *core_id;
+		char *key;
+		char *online_path;
+		char *online;
+		const char *suffix;
+
+		if (!g_str_has_prefix (entry, "cpu") || !g_ascii_isdigit (entry[3]))
+		{
+			continue;
+		}
+		for (suffix = entry + 3; g_ascii_isdigit (*suffix); suffix++)
+			;
+		if (*suffix != '\0')
+			continue;
+
+		/* sysconf counts online threads; exclude offline cores as well.
+		 * CPUs that cannot be offlined (usually CPU0) have no online file. */
+		online_path = g_build_filename ("/sys/devices/system/cpu", entry, "online", NULL);
+		online = read_trimmed_file (online_path);
+		g_free (online_path);
+		if (g_strcmp0 (online, "0") == 0)
+		{
+			g_free (online);
+			continue;
+		}
+		g_free (online);
+
+		package_path = g_build_filename ("/sys/devices/system/cpu", entry, "topology", "physical_package_id", NULL);
+		core_path = g_build_filename ("/sys/devices/system/cpu", entry, "topology", "core_id", NULL);
+		package_id = read_trimmed_file (package_path);
+		core_id = read_trimmed_file (core_path);
+		g_free (package_path);
+		g_free (core_path);
+
+		if (!package_id || !core_id || package_id[0] == '-' || core_id[0] == '-')
+		{
+			g_free (package_id);
+			g_free (core_id);
+			/* Partial or unknown topology cannot give a reliable core count. */
+			g_hash_table_destroy (cores);
+			g_dir_close (dir);
+			return 0;
+		}
+
+		key = g_strdup_printf ("%s:%s", package_id, core_id);
+		g_hash_table_add (cores, key);
+		g_free (package_id);
+		g_free (core_id);
+	}
+
+	count = g_hash_table_size (cores);
+	g_hash_table_destroy (cores);
+	g_dir_close (dir);
+	return count;
+}
+
+static char *
+build_cpu_string (void)
+{
+	char *model;
+	long logical_long;
+	guint logical;
+	guint physical;
+
+	model = read_cpu_model ();
+	logical_long = sysconf (_SC_NPROCESSORS_ONLN);
+	logical = logical_long > 0 ? (guint) logical_long : 0;
+	physical = count_physical_cores ();
+
+	if (physical != 0 && logical != 0)
+	{
+		char *result = g_strdup_printf ("%s" SYSINFO_SEP "%uC/%uT", model, physical, logical);
+		g_free (model);
+		return result;
+	}
+	if (logical != 0)
+	{
+		char *result = g_strdup_printf ("%s" SYSINFO_SEP "%uT", model, logical);
+		g_free (model);
+		return result;
+	}
+
+	return model;
+}
+
+
+static char *
+build_sound_string (void)
+{
+	FILE *fp;
+	char line[1024];
+	GPtrArray *cards;
+	char *result;
+
+	fp = fopen ("/proc/asound/cards", "r");
+	if (!fp)
+	{
+		return NULL;
+	}
+
+	cards = g_ptr_array_new_with_free_func (g_free);
+	while (fgets (line, sizeof (line), fp) != NULL)
+	{
+		char *start = line;
+		char *separator;
+		char *name;
+
+		while (*start && g_ascii_isspace (*start))
+		{
+			start++;
+		}
+		if (!g_ascii_isdigit (*start))
+		{
+			continue;
+		}
+
+		separator = strstr (start, " - ");
+		if (!separator)
+		{
+			continue;
+		}
+
+		name = g_strdup (separator + 3);
+		g_strstrip (name);
+		ptr_array_add_unique (cards, name);
+		g_free (name);
+	}
+	fclose (fp);
+
+	result = join_ptr_array (cards, ", ");
+	g_ptr_array_free (cards, TRUE);
+	return result;
+}
+
+#ifdef HAVE_LIBPCI
+static char *
+resolve_pci_name (struct pci_access *pacc, guint vendor, guint device)
+{
+	char name[1024];
+	char *resolved;
+
+	resolved = pci_lookup_name (pacc, name, sizeof (name),
+		PCI_LOOKUP_VENDOR | PCI_LOOKUP_DEVICE,
+		vendor, device);
+	if (resolved && resolved[0] != '\0')
+	{
+		return g_strdup (resolved);
+	}
+
+	return g_strdup_printf ("%04x:%04x", vendor, device);
+}
+#endif
+
+static char *
+clean_gpu_name (const char *raw_name)
+{
+	static const char *vendor_prefixes[] = {
+		"NVIDIA Corporation ",
+		"Advanced Micro Devices, Inc. [AMD/ATI] ",
+		"Advanced Micro Devices, Inc. ",
+		"Intel Corporation ",
+		NULL
+	};
+	char *name;
+	char *open;
+	char *close;
+	guint i;
+
+	if (!raw_name || raw_name[0] == '\0')
+		return NULL;
+
+	name = g_strdup (raw_name);
+	g_strstrip (name);
+
+	/* Prefer the friendly product name at the end of pci.ids entries. */
+	close = strrchr (name, ']');
+	open = strrchr (name, '[');
+	if (open && close && close > open + 1 && close[1] == '\0')
+	{
+		char *clean;
+
+		*close = '\0';
+		clean = g_strdup (open + 1);
+		g_strstrip (clean);
+		if (clean[0] != '\0')
+		{
+			g_free (name);
+			return clean;
+		}
+		g_free (clean);
+	}
+
+	/* Fall back to removing common PCI vendor prefixes. */
+	for (i = 0; vendor_prefixes[i] != NULL; i++)
+	{
+		if (g_str_has_prefix (name, vendor_prefixes[i]))
+		{
+			char *clean = g_strdup (name + strlen (vendor_prefixes[i]));
+			g_strstrip (clean);
+			if (clean[0] != '\0')
+			{
+				g_free (name);
+				return clean;
+			}
+			g_free (clean);
+		}
+	}
+
+	return name;
+}
+
+static void
+scan_pci_devices (void)
+{
+	GDir *dir;
+	const char *entry;
+	GPtrArray *gpus;
+	GPtrArray *chipsets;
+#ifdef HAVE_LIBPCI
+	struct pci_access *pacc = NULL;
+#endif
+
+	snapshot.pci_names = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+	gpus = g_ptr_array_new_with_free_func (g_free);
+	chipsets = g_ptr_array_new_with_free_func (g_free);
+
+	dir = g_dir_open ("/sys/bus/pci/devices", 0, NULL);
+#ifdef HAVE_LIBPCI
+	/* Only initialize the explicit sysfs method when PCI is visible. Never
+	 * use autodetection or ask libpci to probe/configure a device. */
+	if (dir)
+	{
+		int method = pci_lookup_method ("linux-sysfs");
+		if (method >= 0)
+		{
+			pacc = pci_alloc ();
+			pacc->method = method;
+			pci_init (pacc);
+		}
+	}
+#endif
+
+	if (dir)
+	{
+		while ((entry = g_dir_read_name (dir)) != NULL)
+		{
+			char *class_path;
+			char *vendor_path;
+			char *device_path;
+			char *name;
+			char *key;
+			guint class_code;
+			guint vendor;
+			guint device;
+			guint base_class;
+			guint class_subclass;
+
+			class_path = g_build_filename ("/sys/bus/pci/devices", entry, "class", NULL);
+			vendor_path = g_build_filename ("/sys/bus/pci/devices", entry, "vendor", NULL);
+			device_path = g_build_filename ("/sys/bus/pci/devices", entry, "device", NULL);
+
+			if (!read_hex_file (class_path, &class_code) ||
+				!read_hex_file (vendor_path, &vendor) ||
+				!read_hex_file (device_path, &device))
+			{
+				g_free (class_path);
+				g_free (vendor_path);
+				g_free (device_path);
+				continue;
+			}
+
+			g_free (class_path);
+			g_free (vendor_path);
+			g_free (device_path);
+
+#ifdef HAVE_LIBPCI
+			if (pacc)
+			{
+				name = resolve_pci_name (pacc, vendor, device);
+			}
+			else
+#endif
+			{
+				name = g_strdup_printf ("%04x:%04x", vendor, device);
+			}
+
+			key = g_strdup_printf ("%04x:%04x", vendor, device);
+			if (!g_hash_table_contains (snapshot.pci_names, key))
+			{
+				g_hash_table_insert (snapshot.pci_names, key, g_strdup (name));
+			}
+			else
+			{
+				g_free (key);
+			}
+
+			base_class = (class_code >> 16) & 0xff;
+			class_subclass = (class_code >> 8) & 0xffff;
+
+			if (base_class == 0x03)
+			{
+				char *gpu_name = clean_gpu_name (name);
+				if (gpu_name)
+				{
+					ptr_array_add_unique (gpus, gpu_name);
+					g_free (gpu_name);
+				}
+			}
+			else if (class_subclass == 0x0600 || class_subclass == 0x0601)
+			{
+				/* Include host bridges and ISA/LPC bridges. */
+				ptr_array_add_unique (chipsets, name);
+			}
+
+			g_free (name);
+		}
+		g_dir_close (dir);
+	}
+
+#ifdef HAVE_LIBPCI
+	if (pacc)
+	{
+		pci_cleanup (pacc);
+	}
+#endif
+
+	snapshot.gpu = join_ptr_array (gpus, ", ");
+	snapshot.chipset = join_ptr_array (chipsets, ", ");
+	g_ptr_array_free (gpus, TRUE);
+	g_ptr_array_free (chipsets, TRUE);
+}
+
+static char *
+build_os_string (void)
+{
+	char *pretty;
+	struct utsname uts;
+	char *result;
+
+	pretty = read_os_pretty_name ();
+	if (uname (&uts) != 0)
+	{
+		return pretty;
+	}
+
+	result = g_strdup_printf ("%s" SYSINFO_SEP "%s %s" SYSINFO_SEP "%s",
+		pretty, uts.sysname, uts.release, uts.machine);
+	g_free (pretty);
+	return result;
+}
+
+static void
+ensure_os_snapshot (void)
+{
+	if (!os_initialized)
+	{
+		snapshot.os = build_os_string ();
+		os_initialized = TRUE;
+	}
+}
+
+static void
+ensure_cpu_snapshot (void)
+{
+	if (!cpu_initialized)
+	{
+		snapshot.cpu = build_cpu_string ();
+		cpu_initialized = TRUE;
+	}
+}
+
+static void
+ensure_pci_snapshot (void)
+{
+	if (!pci_initialized)
+	{
+		scan_pci_devices ();
+		pci_initialized = TRUE;
+	}
+}
+
+static void
+ensure_sound_snapshot (void)
+{
+	if (!sound_initialized)
+	{
+		snapshot.sound = build_sound_string ();
+		sound_initialized = TRUE;
+	}
+}
+
+char *
+sysinfo_backend_get_os (void)
+{
+	ensure_os_snapshot ();
+	return g_strdup (snapshot.os);
+}
+
+static double
+read_cpu_frequency_mhz (const char **kind)
+{
+	static const char *paths[] = {
+		"/sys/devices/system/cpu/cpu0/cpufreq/base_frequency",
+		"/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq"
+	};
+	guint i;
+	FILE *fp;
+	char line[1024];
+
+	for (i = 0; i < G_N_ELEMENTS (paths); i++)
+	{
+		char *text = read_trimmed_file (paths[i]);
+		char *end;
+		guint64 khz;
+		if (!text)
+			continue;
+		errno = 0;
+		khz = g_ascii_strtoull (text, &end, 10);
+		if (!errno && end != text && !*end && khz > 0 && khz <= 100000000)
+		{
+			g_free (text);
+			*kind = i == 0 ? "CPU0 base" : "CPU0 max";
+			return (double) khz / 1000.0;
+		}
+		g_free (text);
+	}
+	fp = fopen ("/proc/cpuinfo", "r");
+	if (!fp)
+		return 0;
+	while (fgets (line, sizeof (line), fp))
+	{
+		char *colon = strchr (line, ':');
+		if (colon)
+		{
+			char *end;
+			double mhz;
+			*colon = '\0';
+			if (g_ascii_strcasecmp (g_strstrip (line), "cpu MHz") != 0)
+				continue;
+			mhz = g_ascii_strtod (colon + 1, &end);
+			if (end != colon + 1 && mhz > 0 && mhz <= 100000)
+			{
+				fclose (fp);
+				*kind = "sampled";
+				return mhz;
+			}
+		}
+	}
+	fclose (fp);
+	return 0;
+}
+
+char *
+sysinfo_backend_get_cpu (void)
+{
+	const char *kind = NULL;
+	double mhz;
+	ensure_cpu_snapshot ();
+	if (!snapshot.cpu)
+		return NULL;
+	mhz = read_cpu_frequency_mhz (&kind);
+	if (mhz >= 1000)
+		return g_strdup_printf ("%s" SYSINFO_SEP "%s %.2f GHz", snapshot.cpu, kind, mhz / 1000.0);
+	if (mhz > 0)
+		return g_strdup_printf ("%s" SYSINFO_SEP "%s %.0f MHz", snapshot.cpu, kind, mhz);
+	return g_strdup (snapshot.cpu);
+}
+
+char *
+sysinfo_backend_get_gpu (void)
+{
+	ensure_pci_snapshot ();
+	return g_strdup (snapshot.gpu);
+}
+
+char *
+sysinfo_backend_get_chipset (void)
+{
+	ensure_pci_snapshot ();
+	return g_strdup (snapshot.chipset);
+}
+
+char *
+sysinfo_backend_get_sound (void)
+{
+	ensure_sound_snapshot ();
+	return g_strdup (snapshot.sound);
+}
+
+char *
+sysinfo_backend_get_memory (void)
+{
+	char *contents = NULL;
+	char *memory;
+
+	if (!g_file_get_contents ("/proc/meminfo", &contents, NULL, NULL))
+		return NULL;
+	memory = sysinfo_linux_format_meminfo (contents);
+	g_free (contents);
+	return memory;
+}
+
+char *
+sysinfo_backend_get_uptime (void)
+{
+	char *contents;
+	char *end = NULL;
+	double uptime;
+
+	contents = read_trimmed_file ("/proc/uptime");
+	if (!contents)
+	{
+		return NULL;
+	}
+
+	uptime = g_ascii_strtod (contents, &end);
+	/* Comparisons also reject NaN, infinity and out-of-range conversions. */
+	if (end == contents || !(uptime >= 0.0 && uptime < (double) G_MAXINT64))
+	{
+		g_free (contents);
+		return NULL;
+	}
+
+	g_free (contents);
+	return sysinfo_format_uptime ((gint64) uptime);
+}
+
+static char *
+read_driver_name (const char *interface_path)
+{
+	char *driver_path;
+	char *target;
+	char *name;
+
+	driver_path = g_build_filename (interface_path, "device", "driver", NULL);
+	target = g_file_read_link (driver_path, NULL);
+	g_free (driver_path);
+	if (!target)
+	{
+		return NULL;
+	}
+
+	name = g_path_get_basename (target);
+	g_free (target);
+	return name;
+}
+
+char *
+sysinfo_backend_get_network (void)
+{
+	GDir *dir;
+	const char *entry;
+	GPtrArray *adapters;
+	char *result;
+
+	ensure_pci_snapshot ();
+	dir = g_dir_open ("/sys/class/net", 0, NULL);
+	if (!dir)
+	{
+		return NULL;
+	}
+
+	adapters = g_ptr_array_new_with_free_func (g_free);
+	while ((entry = g_dir_read_name (dir)) != NULL)
+	{
+		char *interface_path;
+		char *device_path;
+		char *operstate_path;
+		char *operstate;
+		char *wireless_path;
+		char *vendor_path;
+		char *device_id_path;
+		char *driver;
+		const char *hardware_name = NULL;
+		char *key = NULL;
+		char *label;
+		guint vendor;
+		guint device;
+		gboolean wireless;
+
+		if (strcmp (entry, "lo") == 0)
+		{
+			continue;
+		}
+
+		interface_path = g_build_filename ("/sys/class/net", entry, NULL);
+		device_path = g_build_filename (interface_path, "device", NULL);
+		if (!g_file_test (device_path, G_FILE_TEST_EXISTS))
+		{
+			g_free (device_path);
+			g_free (interface_path);
+			continue;
+		}
+
+		operstate_path = g_build_filename (interface_path, "operstate", NULL);
+		operstate = read_trimmed_file (operstate_path);
+		g_free (operstate_path);
+		if (!operstate || g_ascii_strcasecmp (operstate, "up") != 0)
+		{
+			g_free (operstate);
+			g_free (device_path);
+			g_free (interface_path);
+			continue;
+		}
+		g_free (operstate);
+
+		wireless_path = g_build_filename (interface_path, "wireless", NULL);
+		wireless = g_file_test (wireless_path, G_FILE_TEST_IS_DIR);
+		g_free (wireless_path);
+
+		vendor_path = g_build_filename (device_path, "vendor", NULL);
+		device_id_path = g_build_filename (device_path, "device", NULL);
+		if (read_hex_file (vendor_path, &vendor) && read_hex_file (device_id_path, &device))
+		{
+			key = g_strdup_printf ("%04x:%04x", vendor, device);
+			hardware_name = g_hash_table_lookup (snapshot.pci_names, key);
+		}
+		g_free (vendor_path);
+		g_free (device_id_path);
+
+		driver = read_driver_name (interface_path);
+		if (hardware_name)
+		{
+			label = g_strdup_printf ("%s: %s (%s)", wireless ? "Wi-Fi" : "Ethernet", hardware_name, entry);
+		}
+		else if (driver)
+		{
+			label = g_strdup_printf ("%s: %s (%s)", wireless ? "Wi-Fi" : "Ethernet", driver, entry);
+		}
+		else
+		{
+			label = g_strdup_printf ("%s: %s", wireless ? "Wi-Fi" : "Ethernet", entry);
+		}
+
+		ptr_array_add_unique (adapters, label);
+		g_free (label);
+		g_free (driver);
+		g_free (key);
+		g_free (device_path);
+		g_free (interface_path);
+	}
+	g_dir_close (dir);
+
+	result = join_ptr_array (adapters, ", ");
+	g_ptr_array_free (adapters, TRUE);
+	return result;
+}
+
+static const char *
+sysinfo_detect_toolkit (void)
+{
+#if defined(USE_GTK_FRONTEND)
+	return "GTK3";
+#else
+	return NULL;
+#endif
+}
+
+static const char *
+sysinfo_detect_display_backend (void)
+{
+	const char *backend = NULL;
+	const char *gdk_backend = g_getenv ("GDK_BACKEND");
+	const char *session = g_getenv ("XDG_SESSION_TYPE");
+	const gboolean session_wayland = session && g_ascii_strcasecmp (session, "wayland") == 0;
+
+#if defined(USE_GTK_FRONTEND)
+	{
+		GdkDisplay *display = gdk_display_get_default ();
+		if (display)
+		{
+			const char *type_name = G_OBJECT_TYPE_NAME (display);
+			if (type_name)
+			{
+				if (g_strrstr (type_name, "Wayland"))
+				{
+					backend = "Wayland";
+				}
+				else if (g_strrstr (type_name, "X11"))
+				{
+					backend = "X11";
+				}
+			}
+		}
+	}
+#endif
+
+	if (!backend && gdk_backend)
+	{
+		if (g_strrstr (gdk_backend, "wayland"))
+		{
+			backend = "Wayland";
+		}
+		else if (g_strrstr (gdk_backend, "x11"))
+		{
+			backend = "X11";
+		}
+	}
+
+	if (!backend)
+	{
+		const gboolean has_wayland = g_getenv ("WAYLAND_DISPLAY") != NULL;
+		const gboolean has_x11 = g_getenv ("DISPLAY") != NULL;
+
+		if (has_wayland && !has_x11)
+		{
+			backend = "Wayland";
+		}
+		else if (has_x11 && !has_wayland)
+		{
+			backend = "X11";
+		}
+		else if (session_wayland)
+		{
+			backend = "Wayland";
+		}
+	}
+
+	if (backend && g_strcmp0 (backend, "X11") == 0 && session_wayland)
+	{
+		return "XWayland";
+	}
+
+	return backend;
+}
+
+char *
+sysinfo_backend_get_ui (void)
+{
+	const char *toolkit = sysinfo_detect_toolkit ();
+	const char *display = sysinfo_detect_display_backend ();
+
+	if (toolkit && display)
+	{
+		return g_strdup_printf ("%s / %s", toolkit, display);
+	}
+	if (toolkit)
+	{
+		return g_strdup (toolkit);
+	}
+	if (display)
+	{
+		return g_strdup (display);
+	}
+
+	return NULL;
+}

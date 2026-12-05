@@ -21,6 +21,8 @@
 #ifndef SYSINFO_BACKEND_H
 #define SYSINFO_BACKEND_H
 
+/* Called on the same client thread as the getters. Safe to call repeatedly. */
+void sysinfo_backend_reset_cache (void);
 char *sysinfo_backend_get_os(void);
 char *sysinfo_backend_get_disk(void);
 char *sysinfo_backend_get_memory(void);

@@ -67,7 +67,7 @@ option('with-python', type: 'string', value: 'python3',
   description: 'Python scripting plugin. value is pkg-config name to use or "false"'
 )
 option('with-sysinfo', type: 'boolean',
-  description: 'System information plugin, requires libpci on Unix'
+  description: 'System information plugin (optional libpci for PCI names on Unix)'
 )
 option('with-upd', type: 'boolean',
   description: 'Update plugin, Windows only'
