@@ -78,9 +78,11 @@ fe_get_idle_time (void)
 	int event_base, error_base, error;
 	Status ok;
 	const char *wayland = g_getenv ("WAYLAND_DISPLAY");
+	const char *session_type = g_getenv ("XDG_SESSION_TYPE");
 
 	/* XWayland idle is not desktop-wide. Never pass a Wayland display to Xlib. */
-	if (!display || !GDK_IS_X11_DISPLAY (display) || (wayland && *wayland))
+	if (!display || !GDK_IS_X11_DISPLAY (display) || (wayland && *wayland) ||
+	    (session_type && !g_ascii_strcasecmp (session_type, "wayland")))
 		return -1;
 
 	xdisplay = gdk_x11_display_get_xdisplay (display);

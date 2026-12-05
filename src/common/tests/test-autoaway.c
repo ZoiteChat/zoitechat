@@ -54,6 +54,8 @@ setup (void)
 {
 	int i;
 
+	for (i = 0; i < 3; i++)
+		autoaway_reset (&servers[i]);
 	prefs.hex_away_auto_timeout = 0;
 	autoaway_reinit ();
 	for (i = 0; i < 3; i++)
@@ -98,7 +100,11 @@ test_fallback_boundary (void)
 	autoaway_activity ();
 	autoaway_check (g_get_monotonic_time (), -1);
 	g_assert_cmpint (back_count, ==, 1);
+	g_assert_true (servers[0].autoaway_owned);
+	g_assert_true (servers[0].autoaway_back_pending);
+	autoaway_ack_back (&servers[0]);
 	g_assert_false (servers[0].autoaway_owned);
+	g_assert_false (servers[0].autoaway_back_pending);
 	g_assert_null (servers[0].last_away_reason);
 }
 
@@ -167,10 +173,15 @@ test_pending_away_cancel (void)
 	autoaway_activity ();
 	autoaway_check (g_get_monotonic_time (), -1);
 	g_assert_cmpint (back_count, ==, 1);
-	/* A late 306 must not make us own the away state again. */
+	/* A late 306 must not discard ownership or cause a duplicate BACK. */
 	servers[0].is_away = TRUE;
-	autoaway_check (g_get_monotonic_time (), -1);
+	autoaway_check (servers[0].autoaway_sent_at + 29 * G_USEC_PER_SEC, -1);
 	g_assert_cmpint (back_count, ==, 1);
+	autoaway_check (servers[0].autoaway_sent_at + 30 * G_USEC_PER_SEC, -1);
+	g_assert_cmpint (back_count, ==, 2);
+	servers[0].is_away = FALSE;
+	autoaway_ack_back (&servers[0]);
+	g_assert_false (servers[0].autoaway_owned);
 }
 
 static void
@@ -197,6 +208,8 @@ test_disconnect_and_reconnect (void)
 {
 	setup ();
 	autoaway_check (base + 600 * G_USEC_PER_SEC, -1);
+	autoaway_check (base + 601 * G_USEC_PER_SEC, 0);
+	g_assert_true (servers[0].autoaway_back_pending);
 	servers[0].connected = FALSE;
 	servers[0].is_away = TRUE;
 	servers[0].reconnect_away = TRUE;
@@ -204,7 +217,8 @@ test_disconnect_and_reconnect (void)
 	g_assert_false (servers[0].autoaway_owned);
 	g_assert_false (servers[0].reconnect_away);
 	g_assert_null (servers[0].last_away_reason);
-	g_assert_cmpint (back_count, ==, 0);
+	g_assert_false (servers[0].autoaway_back_pending);
+	g_assert_cmpint (back_count, ==, 1);
 	servers[0].is_away = FALSE;
 	servers[0].connected = TRUE;
 	servers[0].end_of_motd = FALSE;
@@ -248,10 +262,16 @@ test_disable_and_timers (void)
 	prefs.hex_away_auto_timeout = 0;
 	autoaway_reinit ();
 	g_assert_cmpint (back_count, ==, 1);
-	g_assert_cmpint (timer_removes, ==, 1);
-	g_assert_false (servers[0].autoaway_owned);
+	g_assert_cmpint (timer_removes, ==, 0);
+	g_assert_true (servers[0].autoaway_back_pending);
 	autoaway_reinit ();
 	g_assert_cmpint (back_count, ==, 1);
+	autoaway_check (servers[0].autoaway_sent_at + 30 * G_USEC_PER_SEC, -1);
+	g_assert_cmpint (back_count, ==, 2);
+	autoaway_ack_back (&servers[0]);
+	autoaway_reinit ();
+	g_assert_cmpint (timer_removes, ==, 1);
+	g_assert_false (servers[0].autoaway_owned);
 	prefs.hex_away_auto_timeout = -1;
 	autoaway_reinit ();
 	g_assert_cmpint (away_count, ==, 1);

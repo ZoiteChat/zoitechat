@@ -61,10 +61,20 @@ test_native_idle (void)
 	{
 		/* XWayland must use the app fallback, even if XSS is compiled in. */
 		char *saved = g_strdup (g_getenv ("WAYLAND_DISPLAY"));
+		char *saved_type = g_strdup (g_getenv ("XDG_SESSION_TYPE"));
 		g_unsetenv ("WAYLAND_DISPLAY");
+		g_unsetenv ("XDG_SESSION_TYPE");
 		g_assert_cmpint (fe_get_idle_time (), >=, 0);
 		g_setenv ("WAYLAND_DISPLAY", "wayland-test", TRUE);
 		g_assert_cmpint (fe_get_idle_time (), ==, -1);
+		g_unsetenv ("WAYLAND_DISPLAY");
+		g_setenv ("XDG_SESSION_TYPE", "wayland", TRUE);
+		g_assert_cmpint (fe_get_idle_time (), ==, -1);
+		if (saved_type)
+			g_setenv ("XDG_SESSION_TYPE", saved_type, TRUE);
+		else
+			g_unsetenv ("XDG_SESSION_TYPE");
+		g_free (saved_type);
 		if (saved)
 			g_setenv ("WAYLAND_DISPLAY", saved, TRUE);
 		else

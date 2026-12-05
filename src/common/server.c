@@ -835,7 +835,7 @@ auto_reconnect (server *serv, int send_quit, int err)
 #else
 	if (err == -1 || err == 0 || err == WSAECONNRESET || err == WSAETIMEDOUT)
 #endif
-		serv->reconnect_away = serv->is_away;
+		serv->reconnect_away = serv->is_away && !serv->autoaway_owned;
 
 	/* is this server in a reconnect delay? remove it! */
 	if (serv->recondelay_tag)
