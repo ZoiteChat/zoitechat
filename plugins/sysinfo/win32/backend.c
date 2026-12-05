@@ -69,9 +69,9 @@ static void ensure_os_snapshot (void);
 static void ensure_cpu_snapshot (void);
 static void ensure_gpu_snapshot (void);
 static void ensure_sound_snapshot (void);
-static char *format_usage (guint64 total, guint64 available);
-static char *join_ptr_array (GPtrArray *items, const char *separator);
-static void ptr_array_add_unique (GPtrArray *items, const char *value);
+#define format_usage sysinfo_format_usage
+#define join_ptr_array sysinfo_join_ptr_array
+#define ptr_array_add_unique(items, value) sysinfo_ptr_array_add_unique ((items), (value), TRUE)
 static gboolean adapter_looks_virtual (const char *name);
 
 static char *
@@ -330,49 +330,6 @@ build_cpu_string (void)
 }
 
 static char *
-join_ptr_array (GPtrArray *items, const char *separator)
-{
-	GString *joined;
-	guint i;
-
-	if (!items || items->len == 0)
-	{
-		return NULL;
-	}
-
-	joined = g_string_new (NULL);
-	for (i = 0; i < items->len; i++)
-	{
-		if (i != 0)
-		{
-			g_string_append (joined, separator);
-		}
-		g_string_append (joined, g_ptr_array_index (items, i));
-	}
-	return g_string_free (joined, FALSE);
-}
-
-static void
-ptr_array_add_unique (GPtrArray *items, const char *value)
-{
-	guint i;
-
-	if (!value || value[0] == '\0')
-	{
-		return;
-	}
-
-	for (i = 0; i < items->len; i++)
-	{
-		if (g_ascii_strcasecmp (g_ptr_array_index (items, i), value) == 0)
-		{
-			return;
-		}
-	}
-	g_ptr_array_add (items, g_strdup (value));
-}
-
-static char *
 build_gpu_string (void)
 {
 	IDXGIFactory1 *factory = NULL;
@@ -522,34 +479,6 @@ ensure_sound_snapshot (void)
 		snapshot.sound = build_sound_string ();
 		g_once_init_leave (&sound_initialized, 1);
 	}
-}
-
-static char *
-format_usage (guint64 total, guint64 available)
-{
-	guint64 used;
-	char *used_fmt;
-	char *total_fmt;
-	char *result;
-	double percent;
-
-	if (total == 0)
-	{
-		return NULL;
-	}
-
-	if (available > total)
-	{
-		available = total;
-	}
-	used = total - available;
-	percent = ((double) used / (double) total) * 100.0;
-	used_fmt = g_format_size_full (used, G_FORMAT_SIZE_IEC_UNITS);
-	total_fmt = g_format_size_full (total, G_FORMAT_SIZE_IEC_UNITS);
-	result = g_strdup_printf ("%s / %s used (%.0f%%)", used_fmt, total_fmt, percent);
-	g_free (used_fmt);
-	g_free (total_fmt);
-	return result;
 }
 
 char *
