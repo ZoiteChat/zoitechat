@@ -36,6 +36,7 @@ int cfg_get_int (char *cfg, char *var);
 int cfg_put_int (int fh, int value, char *var);
 int cfg_get_color (char *cfg, char *var, guint16 *r, guint16 *g, guint16 *b);
 int cfg_put_color (int fh, guint16 r, guint16 g, guint16 b, char *var);
+void set_xdir (const char *path);
 char *get_xdir (void);
 int check_config_dir (void);
 void load_default_config (void);

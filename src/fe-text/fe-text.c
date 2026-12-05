@@ -585,10 +585,7 @@ fe_args (int argc, char *argv[])
 
 	if (arg_cfgdir)
 	{
-		g_free (xdir);
-		xdir = g_strdup(arg_cfgdir);
-		if (xdir[strlen (xdir) - 1] == '/')
-			xdir[strlen (xdir) - 1] = 0;
+		set_xdir (arg_cfgdir);
 		g_free (arg_cfgdir);
 	}
 
