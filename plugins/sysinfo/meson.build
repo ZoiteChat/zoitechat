@@ -54,6 +54,7 @@ elif system == 'darwin'
   sysinfo_includes += 'shared'
   sysinfo_sources += 'shared/df.c'
   add_languages('objc')
+  sysinfo_deps += dependency('appleframeworks', modules: ['Cocoa', 'IOKit'])
   sysinfo_sources += 'osx/backend.m'
 
 elif system == 'windows'
