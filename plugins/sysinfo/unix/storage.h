@@ -4,8 +4,7 @@
 
 #include <glib.h>
 
-/* The returned strings are owned by the caller. */
-gboolean sysinfo_linux_mountinfo_parse (const char *line, char **device,
-	char **mountpoint, char **filesystem, char **source);
+/* Returns the whole boot disk size, or NULL if it cannot be identified. */
+char *sysinfo_linux_boot_disk (const char *sysfs, const char *mountinfo);
 
 #endif
