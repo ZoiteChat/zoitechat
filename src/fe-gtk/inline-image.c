@@ -1923,7 +1923,6 @@ inline_image_show_viewer (GtkXText *xtext, textentry *ent)
 	{
 		gtk_window_set_transient_for (GTK_WINDOW (window), GTK_WINDOW (toplevel));
 		gtk_window_set_position (GTK_WINDOW (window), GTK_WIN_POS_CENTER_ON_PARENT);
-		gtk_window_set_modal (GTK_WINDOW (window), TRUE);
 		gtk_window_set_destroy_with_parent (GTK_WINDOW (window), TRUE);
 	}
 
