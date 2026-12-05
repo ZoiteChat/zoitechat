@@ -24,7 +24,7 @@ if system == 'linux'
   endif
 
   sysinfo_includes += 'unix'
-  sysinfo_sources += 'unix/modern-backend.c'
+  sysinfo_sources += ['unix/modern-backend.c', 'unix/storage.c']
 
 elif system == 'freebsd' or system == 'gnu' or system.startswith('gnu/')
   sysinfo_includes += ['shared', 'unix']
