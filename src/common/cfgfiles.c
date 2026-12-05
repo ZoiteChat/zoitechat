@@ -300,6 +300,37 @@ char *xdir = NULL;	/* utf-8 encoding */
 #include <shlobj.h>
 #endif
 
+/* Resolve relative config paths before plugins can change the working directory. */
+void
+set_xdir (const char *path)
+{
+	char *dir;
+	const char *root;
+	gsize len;
+
+	if (!*path || g_path_is_absolute (path)
+#ifdef WIN32
+	    || (g_ascii_isalpha (path[0]) && path[1] == ':')
+#endif
+	   )
+		dir = g_strdup (path);
+	else
+	{
+		char *cwd = g_get_current_dir ();
+		dir = g_build_filename (cwd, path, NULL);
+		g_free (cwd);
+	}
+
+	/* Keep the existing trailing separator convention, but preserve roots. */
+	len = strlen (dir);
+	root = g_path_skip_root (dir);
+	if (len && G_IS_DIR_SEPARATOR (dir[len - 1]) && (!root || dir + len > root))
+		dir[len - 1] = '\0';
+
+	g_free (xdir);
+	xdir = dir;
+}
+
 char *
 get_xdir (void)
 {

@@ -1219,21 +1219,15 @@ main (int argc, char *argv[])
 			if ((strcmp (argv[i], "-d") == 0 || strcmp (argv[i], "--cfgdir") == 0)
 				&& i + 1 < argc)
 			{
-				xdir = g_strdup (argv[i + 1]);
+				set_xdir (argv[i + 1]);
 			}
 			else if (strncmp (argv[i], "--cfgdir=", 9) == 0)
 			{
-				xdir = g_strdup (argv[i] + 9);
+				set_xdir (argv[i] + 9);
 			}
 
 			if (xdir != NULL)
-			{
-				if (xdir[strlen (xdir) - 1] == G_DIR_SEPARATOR)
-				{
-					xdir[strlen (xdir) - 1] = 0;
-				}
 				break;
-			}
 		}
 	}
 

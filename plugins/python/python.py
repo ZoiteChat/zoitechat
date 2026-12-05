@@ -376,8 +376,10 @@ def reload_name(name):
 def change_cwd(path):
     old_cwd = os.getcwd()
     os.chdir(path)
-    yield
-    os.chdir(old_cwd)
+    try:
+        yield
+    finally:
+        os.chdir(old_cwd)
 
 
 def autoload():
