@@ -175,6 +175,12 @@ char *sysinfo_backend_get_uptime(void)
 	return sysinfo_format_uptime (uptime);
 }
 
+/* The legacy Unix backend does not cache hardware snapshots. */
+void
+sysinfo_backend_reset_cache (void)
+{
+}
+
 char *sysinfo_backend_get_network(void)
 {
 	char ethernet_card[bsize];

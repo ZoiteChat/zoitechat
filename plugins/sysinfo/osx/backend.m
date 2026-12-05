@@ -99,10 +99,19 @@ get_os_fallback (void)
 	return g_strdup_printf ("OS X %ld.%ld.%ld", version.majorVersion, version.minorVersion, version.patchVersion);
 #endif
 }
+static char *os_str;
+static char *gpu_str;
+
+void
+sysinfo_backend_reset_cache (void)
+{
+	g_clear_pointer (&os_str, g_free);
+	g_clear_pointer (&gpu_str, g_free);
+}
+
 char *
 sysinfo_backend_get_os(void)
 {
-	static char *os_str = NULL;
 	if (!os_str)
 	{
 		os_str = get_os();
@@ -250,7 +259,6 @@ get_gpu(void)
 char *
 sysinfo_backend_get_gpu(void)
 {
-	static char *gpu_str = NULL;
 	if (!gpu_str)
 		gpu_str = get_gpu();
 
