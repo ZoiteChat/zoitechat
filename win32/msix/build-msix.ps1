@@ -122,7 +122,7 @@ if (-not (Test-Path (Join-Path $source 'zoitechat.exe'))) {
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $templatePath = Join-Path $PSScriptRoot 'AppxManifest.xml.in'
-$iconPath = Join-Path $repoRoot 'data\icons\zoitechat.png'
+$iconPath = Join-Path $repoRoot 'data\icons\zoitechat-256.png'
 
 if (-not (Test-Path $templatePath)) {
     throw "MSIX manifest template is missing: $templatePath"

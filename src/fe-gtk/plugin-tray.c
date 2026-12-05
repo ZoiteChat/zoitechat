@@ -197,6 +197,9 @@ tray_gtk3_cache_pixbuf_icon (const char *basename, GdkPixbuf *pixbuf)
 	char *cache_dir;
 	char *filename;
 	char *path;
+	char *contents;
+	char *checksum;
+	gsize length;
 
 	if (!pixbuf || !basename)
 		return NULL;
@@ -208,13 +211,25 @@ tray_gtk3_cache_pixbuf_icon (const char *basename, GdkPixbuf *pixbuf)
 		return NULL;
 	}
 
-	filename = g_strdup_printf ("%s.png", basename);
+	/* Include the artwork in the cache key so upgrades and theme changes
+	 * cannot reuse an icon cached by an older version. */
+	if (!gdk_pixbuf_save_to_buffer (pixbuf, &contents, &length, "png", NULL, NULL))
+	{
+		g_free (cache_dir);
+		return NULL;
+	}
+	checksum = g_compute_checksum_for_data (G_CHECKSUM_SHA256,
+	                                        (const guchar *)contents, length);
+	filename = g_strdup_printf ("%s-%s.png", basename, checksum);
+	g_free (checksum);
 	path = g_build_filename (cache_dir, filename, NULL);
 	g_free (filename);
 	g_free (cache_dir);
 
-	if (!g_file_test (path, G_FILE_TEST_EXISTS))
-		gdk_pixbuf_save (pixbuf, path, "png", NULL, NULL);
+	if (!g_file_test (path, G_FILE_TEST_EXISTS) &&
+	    !g_file_set_contents (path, contents, length, NULL))
+		g_clear_pointer (&path, g_free);
+	g_free (contents);
 
 	return path;
 }
