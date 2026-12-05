@@ -545,11 +545,12 @@ make_re (const char *grist)
 #define LPAR "\\("
 #define RPAR "\\)"
 #define NOPARENS "[^() \t]*"
+/* Match non-parenthesized characters individually to avoid nested repetition. */
 #define PATH								\
 	"("								\
 	   "(" LPAR NOPARENS RPAR ")"					\
 	   "|"								\
-	   "(" NOPARENS ")"						\
+	   "[^() \t]"						\
 	")*"	/* Zero or more occurrences of either of these */	\
 	"(?<![.,?!\\]])"	/* Not allowed to end with these */
 struct
