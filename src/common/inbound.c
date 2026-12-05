@@ -42,6 +42,7 @@
 #include "notify.h"
 #include "outbound.h"
 #include "inbound.h"
+#include "autoaway.h"
 #include "server.h"
 #include "servlist.h"
 #include "sts.h"
@@ -686,7 +687,10 @@ inbound_chanmsg (server *serv, session *sess, char *chan, char *from,
 	{
 		if (prefs.hex_away_auto_unmark && serv->is_away &&
 			 (!tags_data->timestamp || serv->have_echo_message))
-			sess->server->p_set_back (sess->server);
+		{
+			if (!autoaway_request_back (serv))
+				sess->server->p_set_back (sess->server);
+		}
 		reply_context_print (sess, tags_data);
 		inbound_emit_message (XP_TE_UCHANMSG, sess, from, text, nickchar, NULL, tags_data);
 		reply_cache_add (sess, tags_data->msgid, from, text, tags_data->timestamp);
@@ -1636,6 +1640,7 @@ inbound_uback (server *serv, const message_tags_data *tags_data)
 {
 	serv->is_away = FALSE;
 	serv->reconnect_away = FALSE;
+	autoaway_ack_back (serv);
 	fe_set_away (serv);
 
 	inbound_set_all_away_status (serv, serv->nick, 0);

@@ -54,6 +54,7 @@
 #include "server.h"
 #include "tree.h"
 #include "outbound.h"
+#include "autoaway.h"
 #include "chanopt.h"
 
 #define TBUFSIZE 4096
@@ -359,17 +360,23 @@ static int
 cmd_away (struct session *sess, char *tbuf, char *word[], char *word_eol[])
 {
 	char *reason = word_eol[2];
+	gboolean was_returning = sess->server->autoaway_back_pending;
+
+	/* Restoring a manual away after reconnect is not new user input. */
+	if (!sess->server->reconnect_away)
+		autoaway_manual (sess->server);
 
 	if (!(*reason))
 	{
-		if (sess->server->is_away)
+		if (sess->server->is_away && !was_returning)
 		{
 			if (sess->server->last_away_reason)
 				PrintTextf (sess, _("Already marked away: %s\n"), sess->server->last_away_reason);
 			return FALSE;
 		}
 
-		if (sess->server->reconnect_away)
+		if (sess->server->reconnect_away ||
+		    (was_returning && sess->server->last_away_reason))
 			reason = sess->server->last_away_reason;
 		else
 			/* must manage memory pointed to by random_line() */
@@ -396,6 +403,10 @@ cmd_away (struct session *sess, char *tbuf, char *word[], char *word_eol[])
 static int
 cmd_back (struct session *sess, char *tbuf, char *word[], char *word_eol[])
 {
+	autoaway_activity ();
+	if (autoaway_request_back (sess->server))
+		return TRUE;
+
 	if (sess->server->is_away)
 	{
 		sess->server->p_set_back (sess->server);
@@ -5052,6 +5063,9 @@ handle_user_input (session *sess, char *text, int history, int nocommand)
 
 	if (*text == '\0')
 		return 1;
+
+	if (history)
+		autoaway_activity ();
 
 	if (history)
 		history_add (&sess->history, text);

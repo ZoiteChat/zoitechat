@@ -58,6 +58,7 @@
 #include "proto-irc.h"
 #include "servlist.h"
 #include "server.h"
+#include "autoaway.h"
 #include "sts.h"
 
 #ifdef USE_OPENSSL
@@ -834,7 +835,7 @@ auto_reconnect (server *serv, int send_quit, int err)
 #else
 	if (err == -1 || err == 0 || err == WSAECONNRESET || err == WSAETIMEDOUT)
 #endif
-		serv->reconnect_away = serv->is_away;
+		serv->reconnect_away = serv->is_away && !serv->autoaway_owned;
 
 	/* is this server in a reconnect delay? remove it! */
 	if (serv->recondelay_tag)
@@ -1877,6 +1878,7 @@ is_server (server *serv)
 void
 server_set_defaults (server *serv)
 {
+	autoaway_reset (serv);
 	g_free (serv->chantypes);
 	g_clear_pointer (&serv->clienttagdeny, g_free);
 	g_free (serv->chanmodes);

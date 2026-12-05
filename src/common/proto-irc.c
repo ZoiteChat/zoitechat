@@ -31,6 +31,7 @@
 
 #include "zoitechat.h"
 #include "proto-irc.h"
+#include "autoaway.h"
 #include "ctcp.h"
 #include "fe.h"
 #include "ignore.h"
@@ -439,6 +440,23 @@ irc_raw (server *serv, char *raw)
 {
 	int len;
 	char tbuf[8704];
+
+	/* Raw AWAY takes manual ownership unless it clears an automatic AWAY. */
+	if (!g_ascii_strncasecmp (raw, "AWAY", 4) &&
+	    (raw[4] == 0 || raw[4] == ' '))
+	{
+		const char *reason = raw + 4;
+		while (*reason == ' ')
+			reason++;
+		if (!*reason || !strcmp (reason, ":"))
+		{
+			autoaway_activity ();
+			if (autoaway_request_back (serv))
+				return TRUE;
+		}
+		autoaway_manual (serv);
+	}
+
 	if (*raw)
 	{
 		len = strlen (raw);
