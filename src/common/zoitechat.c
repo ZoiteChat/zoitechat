@@ -16,6 +16,10 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
+#ifndef WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -308,7 +312,7 @@ lastact_getfirst(int (*filter) (session *sess))
 			sess->lastact_idx = LACT_NONE;
 		}
 	}
-	
+
 	return sess;
 }
 
@@ -360,7 +364,7 @@ lagcheck_update (void)
 {
 	server *serv;
 	GSList *list = serv_list;
-	
+
 	if (!prefs.hex_gui_lagometer)
 		return;
 
@@ -575,7 +579,7 @@ irc_init (session *sess)
 		g_free (buf);
 		g_free (arg_url);
 	}
-	
+
 	if (arg_urls != NULL)
 	{
 		guint i;
@@ -896,7 +900,7 @@ static char defaultconf_urlhandlers[] =
 #ifdef USE_SIGACTION
 /* Close and open log files on SIGUSR1. Usefull for log rotating */
 
-static void 
+static void
 sigusr1_handler (int signal, siginfo_t *si, void *un)
 {
 	GSList *list = sess_list;
