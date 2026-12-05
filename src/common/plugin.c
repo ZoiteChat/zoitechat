@@ -1242,6 +1242,9 @@ zoitechat_get_info (zoitechat_plugin *ph, const char *id)
 	case 0x6de15a2e:	/* network */
 		return server_get_network (sess->server, FALSE);
 
+	case 0xa089585f: /* echo-message */
+		return sess->server->have_echo_message ? "1" : "0";
+
 	case 0x339763: /* nick */
 		return sess->server->nick;
 

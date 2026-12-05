@@ -3115,7 +3115,8 @@ cmd_notice (struct session *sess, char *tbuf, char *word[], char *word_eol[])
 		while ((split_text = split_up_text (sess, text + offset, cmd_length, split_text)))
 		{
 			sess->server->p_notice (sess->server, word[2], split_text);
-			EMIT_SIGNAL (XP_TE_NOTICESEND, sess, word[2], split_text, NULL, NULL, 0);
+			if (!sess->server->have_echo_message || split_text[0] == '\001')
+				EMIT_SIGNAL (XP_TE_NOTICESEND, sess, word[2], split_text, NULL, NULL, 0);
 			
 			if (*split_text)
 				offset += strlen(split_text);
@@ -3124,7 +3125,8 @@ cmd_notice (struct session *sess, char *tbuf, char *word[], char *word_eol[])
 		}
 
 		sess->server->p_notice (sess->server, word[2], text + offset);
-		EMIT_SIGNAL (XP_TE_NOTICESEND, sess, word[2], text + offset, NULL, NULL, 0);
+		if (!sess->server->have_echo_message || text[offset] == '\001')
+			EMIT_SIGNAL (XP_TE_NOTICESEND, sess, word[2], text + offset, NULL, NULL, 0);
 
 		return TRUE;
 	}

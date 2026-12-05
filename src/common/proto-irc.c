@@ -1306,6 +1306,19 @@ process_named_msg (session *sess, char *type, char *word[], char *word_eol[],
 				}
 #endif
 
+				/* Echoed notices are outgoing, not incoming notifications or CTCP replies. */
+				if (serv->have_echo_message && !serv->p_cmp (nick, serv->nick))
+				{
+					if (text[0] != '\001')
+					{
+						EMIT_SIGNAL_TIMESTAMP (XP_TE_NOTICESEND, sess, word[3], text, NULL, NULL, 0,
+											  tags_data->timestamp);
+						return;
+					}
+					if (serv->p_cmp (word[3], serv->nick))
+						return;
+				}
+
 				if (!ignore_check (word[1], IG_NOTI))
 					inbound_notice (serv, word[3], nick, text, ip, tags_data->identified, tags_data);
 			}
@@ -1335,6 +1348,10 @@ process_named_msg (session *sess, char *type, char *word[], char *word_eol[],
 							text[len - 1] = 0;
 						}
 						text++;
+						/* Do not answer our own outgoing CTCP or DCC requests. */
+						if (serv->have_echo_message && !serv->p_cmp (nick, serv->nick) &&
+							serv->p_cmp (to, serv->nick) && g_ascii_strncasecmp (text, "ACTION ", 7))
+							return;
 						if (g_ascii_strncasecmp (text, "ACTION", 6) != 0)
 							flood_check (nick, ip, serv, sess, 0);
 						if (g_ascii_strncasecmp (text, "DCC ", 4) == 0)
