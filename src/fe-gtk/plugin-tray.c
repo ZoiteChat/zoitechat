@@ -418,6 +418,17 @@ tray_app_indicator_cleanup (void)
 	}
 }
 
+static void
+tray_app_indicator_activate_cb (AppIndicator *indicator, gint x, gint y, gpointer userdata)
+{
+	(void)indicator;
+	(void)x;
+	(void)y;
+	(void)userdata;
+
+	tray_menu_restore_cb (NULL, NULL);
+}
+
 static gboolean
 tray_app_indicator_init (void)
 {
@@ -429,6 +440,11 @@ tray_app_indicator_init (void)
 	G_GNUC_END_IGNORE_DEPRECATIONS
 	if (!tray_indicator)
 		return FALSE;
+
+	/* Primary activation was added in Ayatana AppIndicator 0.6.0. */
+	if (g_signal_lookup ("activate", G_OBJECT_TYPE (tray_indicator)))
+		g_signal_connect (G_OBJECT (tray_indicator), "activate",
+			G_CALLBACK (tray_app_indicator_activate_cb), NULL);
 
 	tray_menu = gtk_menu_new ();
 	g_signal_connect (G_OBJECT (tray_menu), "show",
