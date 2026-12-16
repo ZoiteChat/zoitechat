@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg"
-     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
-     width="128" height="128" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="128" height="128" viewBox="0 0 128 128">
   <title>ZoiteChat</title>
-  <g id="upper" inkscape:groupmode="layer" inkscape:label="Upper hex">
-    <path fill="#d88b31" d="M36 8H92Q97 8 100 13L123 54Q128 63 123 72L113 89H49L95 48V35H16L28 13Q31 8 36 8Z"/>
+  <g inkscape:groupmode="layer" inkscape:label="Upper frame" id="upper-frame">
+    <path fill="none" stroke="#d88b31" stroke-width="9" stroke-linecap="square" d="M11 68V27Q11 11 27 11H83 M99 11H101Q117 11 117 27V38"/>
   </g>
-  <g id="lower" inkscape:groupmode="layer" inkscape:label="Lower hex">
-    <path fill="#a8492b" d="M15 49H77L31 90V103H104L100 111Q97 120 90 120H36Q31 120 28 115L5 74Q0 64 5 54L8 49Z"/>
+  <g inkscape:groupmode="layer" inkscape:label="Lower frame" id="lower-frame">
+    <path fill="none" stroke="#a8492b" stroke-width="9" stroke-linecap="square" d="M117 60V101Q117 117 101 117H45 M29 117H27Q11 117 11 101V90"/>
+  </g>
+  <g inkscape:groupmode="layer" inkscape:label="Letterform" id="letterform">
+    <path fill="#c67235" d="M30 29H98V41L52 88H82V77H98V101H30V89L76 42H46V53H30Z" transform="translate(7.7 7.7) scale(.88)"/>
   </g>
 </svg>
