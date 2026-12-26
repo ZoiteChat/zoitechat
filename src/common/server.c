@@ -281,6 +281,12 @@ tcp_send_len (server *serv, char *buf, int len)
 	if (!prefs.hex_net_throttle)
 		return server_send_real (serv, buf, len);
 
+	/* The server is waiting for these. soju sends a PING after every message,
+	 * so on a busy channel they'd fill the queue and hold up everything else,
+	 * our own lag check included. */
+	if (g_ascii_strncasecmp (buf, "PONG ", 5) == 0)
+		return server_send_real (serv, buf, len);
+
 	dbuf = g_malloc (len + 2);	/* first byte is the priority */
 	dbuf[0] = 2;	/* pri 2 for most things */
 	memcpy (dbuf + 1, buf, len);
