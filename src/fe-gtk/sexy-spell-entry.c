@@ -406,27 +406,43 @@ sexy_spell_entry_contrasting_caret_component (guint16 red, guint16 green, guint1
 static void
 sexy_spell_entry_apply_caret_style (SexySpellEntry *entry)
 {
-	ThemeWidgetStyleValues style_values;
+	GdkRGBA background;
 	guint16 bg_red = 0, bg_green = 0, bg_blue = 0;
 	guint8 caret;
 	GtkCssProvider *provider;
 	GtkStyleContext *context;
 	char css[120];
 
-	theme_get_widget_style_values_for_widget (GTK_WIDGET (entry), &style_values);
-	theme_palette_color_get_rgb16 (&style_values.background, &bg_red, &bg_green, &bg_blue);
+	/* This runs on every style change, so it must not cause one itself.
+	 * theme_get_widget_style_values_for_widget() does: it removes the palette
+	 * class and adds it back. With a theme that animates entries, that
+	 * restarts the animation on every frame, until GTK runs out of stack. */
+	context = gtk_widget_get_style_context (GTK_WIDGET (entry));
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+	gtk_style_context_get_background_color (context, gtk_style_context_get_state (context), &background);
+	G_GNUC_END_IGNORE_DEPRECATIONS
+	if (background.alpha <= 0.0)
+	{
+		ThemeWidgetStyleValues style_values;
+
+		theme_get_widget_style_values (&style_values);
+		background = style_values.background;
+	}
+	theme_palette_color_get_rgb16 (&background, &bg_red, &bg_green, &bg_blue);
 	caret = sexy_spell_entry_contrasting_caret_component (bg_red, bg_green, bg_blue);
 	provider = g_object_get_data (G_OBJECT (entry), "sexy-spell-entry-caret-provider");
+	if (provider && GPOINTER_TO_INT (g_object_get_data (G_OBJECT (entry), "sexy-spell-entry-caret")) == caret + 1)
+		return;
+	g_object_set_data (G_OBJECT (entry), "sexy-spell-entry-caret", GINT_TO_POINTER (caret + 1));
 	if (!provider)
 	{
 		provider = gtk_css_provider_new ();
 		g_object_set_data_full (G_OBJECT (entry), "sexy-spell-entry-caret-provider", provider, g_object_unref);
+		gtk_style_context_add_provider (context, GTK_STYLE_PROVIDER (provider), GTK_STYLE_PROVIDER_PRIORITY_USER);
 	}
 	g_snprintf (css, sizeof (css), "#zoitechat-inputbox, #zoitechat-inputbox text { caret-color: #%02x%02x%02x; }",
 		caret, caret, caret);
 	gtk_css_provider_load_from_data (provider, css, -1, NULL);
-	context = gtk_widget_get_style_context (GTK_WIDGET (entry));
-	gtk_style_context_add_provider (context, GTK_STYLE_PROVIDER (provider), GTK_STYLE_PROVIDER_PRIORITY_USER);
 }
 
 static void
