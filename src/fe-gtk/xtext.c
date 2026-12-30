@@ -447,7 +447,7 @@ xtext_draw_bg_offset (GtkXText *xtext, int x, int y, int width, int height, int 
 
 		if (cairo_surface_status (xtext->background_surface) != CAIRO_STATUS_SUCCESS)
 		{
-			xtext_draw_rectangle (xtext, cr, &xtext->bgc, x, y, width, height);
+			xtext_draw_rectangle (xtext, cr, &xtext->palette[XTEXT_BG], x, y, width, height);
 			cairo_destroy (cr);
 			return;
 		}
@@ -460,7 +460,7 @@ xtext_draw_bg_offset (GtkXText *xtext, int x, int y, int width, int height, int 
 
 		if (clip_w < 1 || clip_h < 1 || clip_w > 8192 || clip_h > 8192)
 		{
-			xtext_draw_rectangle (xtext, cr, &xtext->bgc, x, y, width, height);
+			xtext_draw_rectangle (xtext, cr, &xtext->palette[XTEXT_BG], x, y, width, height);
 			cairo_destroy (cr);
 			return;
 		}
@@ -485,7 +485,7 @@ xtext_draw_bg_offset (GtkXText *xtext, int x, int y, int width, int height, int 
 			{
 				cairo_surface_destroy (xtext->background_clip_surface);
 				xtext->background_clip_surface = NULL;
-				xtext_draw_rectangle (xtext, cr, &xtext->bgc, x, y, width, height);
+				xtext_draw_rectangle (xtext, cr, &xtext->palette[XTEXT_BG], x, y, width, height);
 				cairo_destroy (cr);
 				return;
 			}
@@ -545,7 +545,8 @@ xtext_draw_bg_offset (GtkXText *xtext, int x, int y, int width, int height, int 
 	}
 	else
 	{
-		xtext_draw_rectangle (xtext, cr, &xtext->bgc, x, y, width, height);
+		/* Empty chat space must not inherit the active IRC text background. */
+		xtext_draw_rectangle (xtext, cr, &xtext->palette[XTEXT_BG], x, y, width, height);
 	}
 
 	cairo_destroy (cr);

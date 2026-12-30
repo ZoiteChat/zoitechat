@@ -2,7 +2,7 @@
   "app-id": "net.zoite.Zoitechat",
   "branch": "master",
   "runtime": "org.gnome.Platform",
-  "runtime-version": "49",
+  "runtime-version": "50",
   "sdk": "org.gnome.Sdk",
   "command": "zoitechat",
   "finish-args": [
@@ -23,7 +23,7 @@
   ],
   "add-extensions": {
     "net.zoite.Zoitechat.Plugin": {
-      "version": "49",
+      "version": "50",
       "directory": "extensions",
       "add-ld-path": "lib",
       "merge-dirs": "lib/zoitechat/plugins",

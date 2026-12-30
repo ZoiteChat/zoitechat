@@ -17,8 +17,11 @@ jobs:
       artifact-metadata: write
 
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
       options: --privileged
+      # Keep runtime updates off the container overlay filesystem.
+      volumes:
+        - /var/lib/flatpak
 
     steps:
       - uses: actions/checkout@v7
