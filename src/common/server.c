@@ -279,7 +279,9 @@ tcp_send_len (server *serv, char *buf, int len)
 	int noqueue = !serv->outbound_queue;
 	ircnet *net = serv->network;
 
-	if (!prefs.hex_net_throttle || (net && (net->flags & FLAG_NO_THROTTLE)))
+	/* let a queue left over from before the setting changed drain first, to
+	   keep the messages in order */
+	if (noqueue && (!prefs.hex_net_throttle || (net && (net->flags & FLAG_NO_THROTTLE))))
 		return server_send_real (serv, buf, len);
 
 	dbuf = g_malloc (len + 2);	/* first byte is the priority */

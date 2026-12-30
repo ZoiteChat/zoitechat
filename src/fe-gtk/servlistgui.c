@@ -2631,7 +2631,7 @@ servlist_open_edit (GtkWidget *parent, ircnet *net)
 #endif
 	servlist_create_check (1, net->flags & FLAG_USE_GLOBAL, table3, 5, 0, _("Use global user information"));
 	check = servlist_create_check (9, net->flags & FLAG_NO_THROTTLE, table3, 6, 0, _("Don't throttle outgoing messages (for bouncers)"));
-	gtk_widget_set_tooltip_text (check, _("Send everything at once instead of slowly to avoid being disconnected for flooding. Only use this with a bouncer that has its own flood protection."));
+	gtk_widget_set_tooltip_text (check, _("Disable client-side throttling. Only use this with a bouncer that has its own flood protection."));
 
 	edit_check_ask_pass = gtk_check_button_new_with_mnemonic (_("Ask for password on connect"));
 	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (edit_check_ask_pass), net->flags & FLAG_PROMPT_PASSWORD);
