@@ -107,6 +107,29 @@ If you know who will notice you before hand, you can simply query the user befor
 
 For other locations, a separate script would be required. While not currently implemented, it would be possible with a script to treat all notices like private messages (open a new query window when received), or place them in a specific existing tab, such as the server tab. At this point, the choice is up to you (or whoever designs the script).
 
+Sorting and arranging channels
+------------------------------
+
+Under :menuselection:`Settings --> Preferences --> Channel switcher`, tick
+**Ignore channel prefixes when sorting** to alphabetise the channels by name
+rather than grouping them by their channel prefix (e.g. ``#`` and ``##``).
+**Sort tabs in alphabetical order** must also be ticked.
+
+Enable **Remember custom channel order** prior to moving channels with
+Alt+Left or Alt+Right (the default Move front tab left/right shortcuts).
+The existing Ctrl+Shift+Page Up/Down shortcuts will also save channel moves
+in the tree layout; in the tabs layout those shortcuts will move the entire
+network group.
+
+Saved channel positions take precedence on future joins, on a per-network
+basis (or per hostname in the case of direct connections). New channels come
+after the saved channels, sorted alphabetically if that option is enabled,
+otherwise in join order. Channels which have been closed retain their saved
+position. Turning off **Remember custom channel order** will revert to the
+normal sort (without removing the saved positions). The first channel in the
+list will always be the network anchor in the tree if the separate server
+tab is turned off.
+
 How the marker line works
 -------------------------
 

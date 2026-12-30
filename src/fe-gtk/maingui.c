@@ -58,6 +58,7 @@
 #include "fkeys.h"
 #include "userlistgui.h"
 #include "chanview.h"
+#include "channel-order.h"
 #include "pixmaps.h"
 #include "plugin-tray.h"
 #include "xtext.h"
@@ -5028,6 +5029,89 @@ mg_switch_tab_cb (chanview *cv, chan *ch, int tag, gpointer ud)
         }
 }
 
+/* Saved channel order is independent of the autojoin list. */
+static GKeyFile *mg_channel_order;
+static char *mg_channel_order_path;
+static gboolean mg_channel_order_writable = TRUE;
+
+static GStrv
+mg_channel_order_read (server *serv, char **group_out)
+{
+        const char *name = serv->network ? server_get_network (serv, FALSE) : serv->hostname;
+        char *normalized, *encoded, *group;
+        GStrv order;
+
+        if (group_out)
+                *group_out = NULL;
+        if (!name || !*name)
+                return NULL;
+
+        if (!mg_channel_order)
+        {
+                GError *error = NULL;
+
+                mg_channel_order_path = g_build_filename (get_xdir (), "channel-order.conf", NULL);
+                mg_channel_order = g_key_file_new ();
+                if (!g_key_file_load_from_file (mg_channel_order, mg_channel_order_path,
+                                               G_KEY_FILE_NONE, &error))
+                {
+                        mg_channel_order_writable = g_error_matches (error, G_FILE_ERROR, G_FILE_ERROR_NOENT);
+                        if (!mg_channel_order_writable)
+                                g_warning ("Could not load channel order: %s", error->message);
+                        g_clear_error (&error);
+                }
+        }
+
+        /* Encode network names so arbitrary names are valid key-file groups. */
+        normalized = g_ascii_strdown (name, -1);
+        encoded = g_base64_encode ((const guchar *) normalized, strlen (normalized));
+        group = g_strconcat (serv->network ? "network-" : "host-", encoded, NULL);
+        g_free (normalized);
+        g_free (encoded);
+        order = g_key_file_get_string_list (mg_channel_order, group, "channels", NULL, NULL);
+        if (group_out)
+                *group_out = group;
+        else
+                g_free (group);
+        return order;
+}
+
+static void
+mg_remember_channel_order (session *sess, GPtrArray *visible)
+{
+        char *group;
+        GStrv saved = mg_channel_order_read (sess->server, &group);
+        GStrv merged;
+
+        if (!group)
+                return;
+
+        merged = channel_order_merge ((const char *const *) saved,
+                        (const char *const *) visible->pdata, sess->server->p_cmp);
+        g_key_file_set_string_list (mg_channel_order, group, "channels",
+                        (const char *const *) merged, g_strv_length (merged));
+
+        if (mg_channel_order_writable)
+        {
+                GError *error = NULL;
+                gsize length;
+                char *data = g_key_file_to_data (mg_channel_order, &length, NULL);
+
+                if (!g_file_set_contents (mg_channel_order_path, data, length, &error))
+                {
+                        PrintTextf (sess, _("Could not save channel order: %s\n"), error->message);
+                        g_clear_error (&error);
+                }
+                g_free (data);
+        }
+        else
+                PrintText (sess, _("Could not save channel order: the saved file could not be read.\n"));
+
+        g_strfreev (merged);
+        g_strfreev (saved);
+        g_free (group);
+}
+
 /* compare two tabs (for tab sorting function) */
 
 static int
@@ -5042,6 +5126,25 @@ mg_tabs_compare (session *a, session *b)
                 return -1;
         if (a->type != SESS_CHANNEL && b->type == SESS_CHANNEL)
                 return 1;
+
+        if (prefs.hex_gui_tab_remember_order && a->type == SESS_CHANNEL &&
+                b->type == SESS_CHANNEL && a->server == b->server)
+        {
+                GStrv order = mg_channel_order_read (a->server, NULL);
+                int first = channel_order_rank ((const char *const *) order, a->channel, a->server->p_cmp);
+                int second = channel_order_rank ((const char *const *) order, b->channel, b->server->p_cmp);
+
+                g_strfreev (order);
+                if (first != second)
+                        return first < second ? -1 : 1;
+        }
+
+        if (prefs.hex_gui_tab_remember_order && !prefs.hex_gui_tab_sort)
+                return 0;
+
+        if (prefs.hex_gui_tab_sort && prefs.hex_gui_tab_sort_ignore_prefix &&
+                a->type == SESS_CHANNEL && b->type == SESS_CHANNEL)
+                return channel_order_compare_names (a->channel, b->channel, a->server->chantypes);
 
         return g_ascii_strcasecmp (a->channel, b->channel);
 }
@@ -5059,7 +5162,7 @@ mg_create_tabs (session_gui *gui)
         }
 
         gui->chanview = chanview_new (prefs.hex_gui_tab_layout, prefs.hex_gui_tab_trunc,
-                                                                                        prefs.hex_gui_tab_sort, use_icons,
+                                                                                        prefs.hex_gui_tab_sort || prefs.hex_gui_tab_remember_order, use_icons,
                                                                                         input_style ? input_style->font_desc : NULL
         );
         chanview_set_callbacks (gui->chanview, mg_switch_tab_cb, mg_xbutton_cb,
@@ -5655,7 +5758,14 @@ void
 fe_set_channel (session *sess)
 {
         if (sess->res->tab != NULL)
-                chan_rename (sess->res->tab, sess->channel, prefs.hex_gui_tab_trunc);
+        {
+                gboolean renamed = chan_rename (sess->res->tab, sess->channel, prefs.hex_gui_tab_trunc);
+                /* A pending/empty channel tab may have acquired its real name. */
+                if (renamed && sess->type == SESS_CHANNEL &&
+                        (prefs.hex_gui_tab_remember_order ||
+                         (prefs.hex_gui_tab_sort && prefs.hex_gui_tab_sort_ignore_prefix)))
+                        chan_resort (sess->res->tab);
+        }
 }
 
 static void
@@ -5718,7 +5828,8 @@ mg_apply_live_prefs (const mg_live_prefs *changes)
         {
                 if (changes->tab_resort)
                 {
-                        chanview_set_sorted (mg_gui->chanview, prefs.hex_gui_tab_sort);
+                        chanview_set_sorted (mg_gui->chanview,
+                                prefs.hex_gui_tab_sort || prefs.hex_gui_tab_remember_order);
                         chanview_resort (mg_gui->chanview);
                 }
                 if (changes->tab_trunc)
@@ -5867,18 +5978,44 @@ mg_create_generic_tab (char *name, char *title, int force_toplevel,
         return vbox;
 }
 
+static void
+mg_move_tab_internal (session *sess, int delta, gboolean family)
+{
+        GPtrArray *before = NULL, *after;
+
+        if (!sess->gui->is_tab)
+                return;
+
+        if (prefs.hex_gui_tab_remember_order && sess->type == SESS_CHANNEL &&
+                sess->channel[0] && is_channel (sess->server, sess->channel))
+                before = chan_get_family_order (sess->res->tab);
+
+        if (family)
+                chan_move_family (sess->res->tab, delta);
+        else
+                chan_move (sess->res->tab, delta);
+
+        if (!before)
+                return;
+
+        after = chan_get_family_order (sess->res->tab);
+        if (before->len == after->len &&
+                memcmp (before->pdata, after->pdata, before->len * sizeof (gpointer)) != 0)
+                mg_remember_channel_order (sess, after);
+        g_ptr_array_free (before, TRUE);
+        g_ptr_array_free (after, TRUE);
+}
+
 void
 mg_move_tab (session *sess, int delta)
 {
-        if (sess->gui->is_tab)
-                chan_move (sess->res->tab, delta);
+        mg_move_tab_internal (sess, delta, FALSE);
 }
 
 void
 mg_move_tab_family (session *sess, int delta)
 {
-        if (sess->gui->is_tab)
-                chan_move_family (sess->res->tab, delta);
+        mg_move_tab_internal (sess, delta, TRUE);
 }
 
 void

@@ -24,6 +24,7 @@
 
 #include "../common/zoitechat.h"
 #include "../common/zoitechatc.h"
+#include "../common/modes.h"
 #include "fe-gtk.h"
 #include "maingui.h"
 #include "gtkutil.h"
@@ -254,6 +255,9 @@ chanview_populate (chanview *cv)
 void
 chanview_set_impl (chanview *cv, int type)
 {
+	if (prefs.hex_gui_tab_remember_order)
+		chanview_resort (cv);
+
 	/* cleanup the old one */
 	if (cv->func_cleanup)
 		cv->func_cleanup (cv);
@@ -411,6 +415,60 @@ chanview_resort (chanview *cv)
 }
 
 static void
+append_channel_name (GPtrArray *order, chan *ch)
+{
+	session *sess = ch->userdata;
+
+	if (ch->tag == 0 && sess->type == SESS_CHANNEL &&
+		sess->channel[0] && is_channel (sess->server, sess->channel))
+		g_ptr_array_add (order, sess->channel);
+}
+
+/* Return the real channel names in display order, not truncated labels.
+ * The caller owns the NULL-terminated array, not its strings. */
+GPtrArray *
+chan_get_family_order (chan *ch)
+{
+	GPtrArray *order = g_ptr_array_new ();
+	chan *entry;
+
+	if (ch->cv->func_init == cv_tabs_init)
+	{
+		GList *children = gtk_container_get_children (GTK_CONTAINER
+			(gtk_widget_get_parent (GTK_WIDGET (ch->impl))));
+		GList *item;
+
+		for (item = children; item; item = item->next)
+		{
+			entry = g_object_get_data (G_OBJECT (item->data), "c");
+			if (entry)
+				append_channel_name (order, entry);
+		}
+		g_list_free (children);
+	}
+	else
+	{
+		GtkTreeModel *model = GTK_TREE_MODEL (ch->cv->store);
+		GtkTreeIter parent, iter;
+
+		if (!gtk_tree_model_iter_parent (model, &parent, &ch->iter))
+			parent = ch->iter;
+		gtk_tree_model_get (model, &parent, COL_CHAN, &entry, -1);
+		append_channel_name (order, entry);
+
+		if (gtk_tree_model_iter_children (model, &iter, &parent))
+			do
+			{
+				gtk_tree_model_get (model, &iter, COL_CHAN, &entry, -1);
+				append_channel_name (order, entry);
+			}
+			while (gtk_tree_model_iter_next (model, &iter));
+	}
+	g_ptr_array_add (order, NULL);
+	return order;
+}
+
+static void
 chanview_free_ch (chanview *cv, GtkTreeIter *iter)
 {
 	chan *ch;
@@ -503,29 +561,53 @@ chanview_set_callbacks (chanview *cv,
 	cv->cb_compare = cb_compare;
 }
 
-/* find a place to insert this new entry, based on the compare function */
+/* Find the first sibling that sorts after this session. */
+static gboolean
+chanview_find_insert_pos (chanview *cv, GtkTreeIter *iter, GtkTreeIter *parent,
+                         void *ud, chan *skip)
+{
+	chan *ch;
+
+	if (cv->sorted && gtk_tree_model_iter_children (GTK_TREE_MODEL (cv->store), iter, parent))
+	{
+		do
+		{
+			gtk_tree_model_get (GTK_TREE_MODEL (cv->store), iter, COL_CHAN, &ch, -1);
+			if (ch != skip && ch->tag == 0 && cv->cb_compare (ch->userdata, ud) > 0)
+				return TRUE;
+		}
+		while (gtk_tree_model_iter_next (GTK_TREE_MODEL (cv->store), iter));
+	}
+	return FALSE;
+}
 
 static void
 chanview_insert_sorted (chanview *cv, GtkTreeIter *add_iter, GtkTreeIter *parent, void *ud)
 {
 	GtkTreeIter iter;
-	chan *ch;
 
-	if (cv->sorted && gtk_tree_model_iter_children (GTK_TREE_MODEL (cv->store), &iter, parent))
-	{
-		do
-		{
-			gtk_tree_model_get (GTK_TREE_MODEL (cv->store), &iter, COL_CHAN, &ch, -1);
-			if (ch->tag == 0 && cv->cb_compare (ch->userdata, ud) > 0)
-			{
-				gtk_tree_store_insert_before (cv->store, add_iter, parent, &iter);
-				return;
-			}
-		}
-		while (gtk_tree_model_iter_next (GTK_TREE_MODEL (cv->store), &iter));
-	}
+	if (chanview_find_insert_pos (cv, &iter, parent, ud, NULL))
+		gtk_tree_store_insert_before (cv->store, add_iter, parent, &iter);
+	else
+		gtk_tree_store_append (cv->store, add_iter, parent);
+}
 
-	gtk_tree_store_append (cv->store, add_iter, parent);
+/* Reposition only a pending tab that has just acquired its channel name. */
+void
+chan_resort (chan *ch)
+{
+	chanview *cv = ch->cv;
+	GtkTreeIter parent, iter;
+
+	if (!cv->sorted || ch->tag != 0)
+		return;
+
+	if (gtk_tree_model_iter_parent (GTK_TREE_MODEL (cv->store), &parent, &ch->iter))
+		gtk_tree_store_move_before (cv->store, &ch->iter,
+			chanview_find_insert_pos (cv, &iter, &parent, ch->userdata, ch) ? &iter : NULL);
+
+	if (cv->func_init == cv_tabs_init)
+		tab_add_sorted (cv, gtk_widget_get_parent (GTK_WIDGET (ch->impl)), ch->impl, ch);
 }
 
 /* find a parent node with the same "family" pointer (i.e. the Server tab) */
@@ -686,12 +768,16 @@ chan_set_color (chan *ch, PangoAttrList *list)
 	ch->cv->func_set_color (ch, list);
 }
 
-void
+gboolean
 chan_rename (chan *ch, char *name, int trunc_len)
 {
-	char *new_name;
+	char *new_name, *old_name;
+	gboolean changed;
 
 	new_name = truncate_tab_name (name, trunc_len);
+	gtk_tree_model_get (GTK_TREE_MODEL (ch->cv->store), &ch->iter, COL_NAME, &old_name, -1);
+	changed = g_strcmp0 (old_name, new_name) != 0;
+	g_free (old_name);
 
 	gtk_tree_store_set (ch->cv->store, &ch->iter, COL_NAME, new_name, -1);
 	ch->cv->func_rename (ch, new_name);
@@ -699,6 +785,8 @@ chan_rename (chan *ch, char *name, int trunc_len)
 
 	if (new_name != name)
 		g_free (new_name);
+
+	return changed;
 }
 
 /* this thing is overly complicated */

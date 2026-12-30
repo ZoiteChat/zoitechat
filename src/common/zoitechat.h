@@ -148,6 +148,8 @@ struct zoitechatprefs
 	unsigned int hex_gui_tab_scrollchans;
 	unsigned int hex_gui_tab_server;
 	unsigned int hex_gui_tab_sort;
+	unsigned int hex_gui_tab_sort_ignore_prefix;
+	unsigned int hex_gui_tab_remember_order;
 	unsigned int hex_gui_tab_utils;
 	unsigned int hex_gui_topicbar;
 	unsigned int hex_gui_topicbar_multiline;

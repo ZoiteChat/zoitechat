@@ -404,47 +404,35 @@ cv_tabs_postinit (chanview *cv)
 static void
 tab_add_sorted (chanview *cv, GtkWidget *box, GtkWidget *tab, chan *ch)
 {
-	GList *list;
-	GtkWidget *child;
-	int i = 0;
-	void *b;
+	GList *children, *item;
+	int old_position, position = -1;
 
-	if (!cv->sorted)
-	{
+	if (!gtk_widget_get_parent (tab))
 		gtk_box_pack_start (GTK_BOX (box), tab, 0, 0, 0);
-		gtk_widget_show (tab);
-		return;
-	}
 
-	/* sorting TODO:
-    *   - move tab if renamed (dialogs) */
-
-	/* userdata, passed to mg_tabs_compare() */
-	b = ch->userdata;
-
-	list = gtk_container_get_children (GTK_CONTAINER (box));
-	while (list)
+	if (cv->sorted && ch->tag == 0)
 	{
-		child = list->data;
-		if (!GTK_IS_SEPARATOR (child))
+		children = gtk_container_get_children (GTK_CONTAINER (box));
+		gtk_container_child_get (GTK_CONTAINER (box), tab, "position", &old_position, NULL);
+		for (item = children; item; item = item->next)
 		{
-			void *a = g_object_get_data (G_OBJECT (child), "u");
+			GtkWidget *child = item->data;
+			chan *other = g_object_get_data (G_OBJECT (child), "c");
 
-			if (ch->tag == 0 && cv->cb_compare (a, b) > 0)
+			if (child != tab && other && other->tag == 0 &&
+				cv->cb_compare (other->userdata, ch->userdata) > 0)
 			{
-				gtk_box_pack_start (GTK_BOX (box), tab, 0, 0, 0);
-				gtk_box_reorder_child (GTK_BOX (box), tab, ++i);
-				gtk_widget_show (tab);
-				return;
+				/* Use the actual box position; the separator may have
+				 * moved during a manual tab reorder. */
+				gtk_container_child_get (GTK_CONTAINER (box), child, "position", &position, NULL);
+				if (old_position < position)
+					position--;
+				break;
 			}
 		}
-		i++;
-		list = list->next;
+		gtk_box_reorder_child (GTK_BOX (box), tab, position);
+		g_list_free (children);
 	}
-
-	/* append */
-	gtk_box_pack_start (GTK_BOX (box), tab, 0, 0, 0);
-	gtk_box_reorder_child (GTK_BOX (box), tab, i);
 	gtk_widget_show (tab);
 }
 
