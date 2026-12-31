@@ -64,7 +64,8 @@ extern GSList *network_list;
 #define FLAG_FAVORITE			64
 #define FLAG_USE_KEYRING		128
 #define FLAG_PROMPT_PASSWORD	256
-#define FLAG_COUNT				9
+#define FLAG_NO_THROTTLE		512
+#define FLAG_COUNT				10
 
 /* Login methods. Use server password by default - if we had a NickServ password, it'd be set to 2 already by servlist_load() */
 #define LOGIN_DEFAULT_REAL		LOGIN_PASS		/* this is to set the default login method for unknown servers */
