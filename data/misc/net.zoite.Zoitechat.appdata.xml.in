@@ -29,6 +29,59 @@
     <id>zoitechat.desktop</id>
   </provides>
 <releases>
+<release date="2026-12-31" version="2.20.0">
+  <description>
+    <p>New features:</p>
+    <ul>
+      <li>Added optional inline image loading with confirmation before contacting each new domain, and a resizable image viewer that leaves chat usable.</li>
+      <li>Updated emoji support across platforms with Unicode Emoji 17.0 data, a searchable picker, and a bundled Noto Color Emoji font.</li>
+      <li>Added built-in autoaway with configurable timeout and message, optional desktop idle detection, and separate handling of manual away states.</li>
+      <li>Added channel sorting that can ignore channel prefixes, and an option to remember custom channel order across sessions.</li>
+      <li>Added a per-network option to disable client-side outgoing throttling while preserving queued message order.</li>
+      <li>Added custom tab fonts and smaller tab close buttons.</li>
+      <li>Added a formatting status bar to the input box.</li>
+      <li>Added wrapped-line alignment choices when nickname indentation is disabled.</li>
+      <li>Added an option to keep the search position when closing search, while allowing normal navigation during a search.</li>
+      <li>Added optional locally installed HTML documentation, with online help as a fallback.</li>
+      <li>Updated the application logo and icons.</li>
+    </ul>
+    <p>IRC and connection fixes:</p>
+    <ul>
+      <li>Fixed IRCv3 typing notifications and echo-message capability negotiation.</li>
+      <li>Fixed replies targeting the wrong message.</li>
+      <li>Fixed the issue of duplicate outgoing notices and FiSHLiM messages on servers which were using echo-message.</li>
+      <li>Blocked responses to self-echoed outgoing CTCP and DCC requests.</li>
+      <li>Made the PING replies go around the outgoing throttle to prevent unnecessary timeouts.</li>
+      <li>Fixed URL matching which could result in excessive regular expression backtracking.</li>
+      <li>Improved IPv4 and IPv6 address resolution on FreeBSD and the like.</li>
+    </ul>
+    <p>Interface fixes:</p>
+    <ul>
+      <li>Improved chat rendering and scrollback resize, plus support for hex RGB color codes.</li>
+      <li>Fixed background color bleed and timestamps when toggling nickname indentation.</li>
+      <li>Fixed a Wayland text selection crash and X11 clipboard selection ownership issues.</li>
+      <li>Fixed the double click to copy at the end of a line and the selection of words containing color codes.</li>
+      <li>Made the user list nickname colors independent of the chat nickname color setting.</li>
+      <li>Fixed the repeated re-styling of the input box and the caret color precedence.</li>
+      <li>Fixed the multiline topic height calculation prior to the window having a usable size.</li>
+      <li>Improved dialog sizing and scrolling in Preferences.</li>
+      <li>Fixed the Windows font changes to retain the selected font face attributes and apply immediately.</li>
+      <li>Fixed tray icon activation with compatible Ayatana AppIndicator versions.</li>
+      <li>Avoided a 25 second startup delay with notification daemons which didn't answer property requests.</li>
+      <li>Fixed the relative config dir handling when plugins change the working directory and restored the working directory on a Python plugin load error.</li>
+    </ul>
+    <p>System information, builds and packaging:</p>
+    <ul>
+      <li>Expanded Sysinfo hardware and OS detection, improved CPU, memory and storage reporting and added a hardware cache refresh command. Storage details are still hidden from the default summary.</li>
+      <li>Added native macOS application bundling, menu &amp; Dock integration, notifications, keyboard shortcuts and signing &amp; notarisation tooling.</li>
+      <li>Added Windows MSI and MSIX packaging workflows and updated the Enchant spell-checking integration.</li>
+      <li>Updated AppImage dependencies and bundled in TLS, scripting and documentation support.</li>
+      <li>Added a build option to use a local Public Suffix List rather than downloading it.</li>
+      <li>Updated Meson integration, Flatpak shared modules, and CI, and fixed builds on Chimera Linux and similar systems.</li>
+      <li>Running as root is blocked by default; intentional running as root requires the use of --run-as-root.</li>
+    </ul>
+  </description>
+</release>
 <release date="2026-09-15" version="2.19.1">
   <description>
     <ul>

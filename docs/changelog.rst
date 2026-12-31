@@ -1,6 +1,62 @@
 ZoiteChat ChangeLog
 =================
 
+2.20.0 (2026-12-31)
+-------------------
+
+New features
+~~~~~~~~~~~~
+
+- Added optional inline image loading with confirmation before contacting each new domain, and a resizable image viewer that leaves chat usable.
+- Updated emoji support across platforms with Unicode Emoji 17.0 data, a searchable picker, and a bundled Noto Color Emoji font.
+- Added built-in autoaway with configurable timeout and message, optional desktop idle detection, and separate handling of manual away states.
+- Added channel sorting that can ignore channel prefixes, and an option to remember custom channel order across sessions.
+- Added a per-network option to disable client-side outgoing throttling while preserving queued message order.
+- Added custom tab fonts and smaller tab close buttons.
+- Added a formatting status bar to the input box.
+- Added wrapped-line alignment choices when nickname indentation is disabled.
+- Added an option to keep the search position when closing search, while allowing normal navigation during a search.
+- Added optional locally installed HTML documentation, with online help as a fallback.
+- Updated the application logo and icons.
+
+IRC and connection fixes
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+- Fixed IRCv3 typing notifications and echo-message capability negotiation.
+- Fixed replies targeting the wrong message.
+- Fixed the issue of duplicate outgoing notices and FiSHLiM messages on servers which were using echo-message.
+- Blocked responses to self-echoed outgoing CTCP and DCC requests.
+- Made the PING replies go around the outgoing throttle to prevent unnecessary timeouts.
+- Fixed URL matching which could result in excessive regular expression backtracking.
+- Improved IPv4 and IPv6 address resolution on FreeBSD and the like.
+
+Interface fixes
+~~~~~~~~~~~~~~~
+
+- Improved chat rendering and scrollback resize, plus support for hex RGB color codes.
+- Fixed background color bleed and timestamps when toggling nickname indentation.
+- Fixed a Wayland text selection crash and X11 clipboard selection ownership issues.
+- Fixed the double click to copy at the end of a line and the selection of words containing color codes.
+- Made the user list nickname colors independent of the chat nickname color setting.
+- Fixed the repeated re-styling of the input box and the caret color precedence.
+- Fixed the multiline topic height calculation prior to the window having a usable size.
+- Improved dialog sizing and scrolling in Preferences.
+- Fixed the Windows font changes to retain the selected font face attributes and apply immediately.
+- Fixed tray icon activation with compatible Ayatana AppIndicator versions.
+- Avoided a 25 second startup delay with notification daemons which didn't answer property requests.
+- Fixed the relative config dir handling when plugins change the working directory and restored the working directory on a Python plugin load error.
+
+System information, builds and packaging
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- Expanded Sysinfo hardware and OS detection, improved CPU, memory and storage reporting and added a hardware cache refresh command. Storage details are still hidden from the default summary.
+- Added native macOS application bundling, menu & Dock integration, notifications, keyboard shortcuts and signing & notarisation tooling.
+- Added Windows MSI and MSIX packaging workflows and updated the Enchant spell-checking integration.
+- Updated AppImage dependencies and bundled in TLS, scripting and documentation support.
+- Added a build option to use a local Public Suffix List rather than downloading it.
+- Updated Meson integration, Flatpak shared modules, and CI, and fixed builds on Chimera Linux and similar systems.
+- Running as root is blocked by default; intentional running as root requires the use of --run-as-root.
+
 2.19.1 (2026-09-15)
 -------------------
 
