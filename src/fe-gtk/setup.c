@@ -345,6 +345,10 @@ static const setting tabs_settings[] =
         {ST_TOGGLE, N_("Open an extra tab for server messages"), P_OFFINTNL(hex_gui_tab_server), 0, 0, 0},
         {ST_TOGGLE, N_("Open a new tab when you receive a private message"), P_OFFINTNL(hex_gui_autoopen_dialog), 0, 0, 0},
         {ST_TOGGLE, N_("Sort tabs in alphabetical order"), P_OFFINTNL(hex_gui_tab_sort), 0, 0, 0},
+        {ST_TOGGLE, N_("Ignore channel prefixes when sorting"), P_OFFINTNL(hex_gui_tab_sort_ignore_prefix),
+                N_("Sort # and ## channels together by name. Only applies to alphabetical sorting."), 0, 0},
+        {ST_TOGGLE, N_("Remember custom channel order"), P_OFFINTNL(hex_gui_tab_remember_order),
+                N_("Save channel order per network when moving tabs. Saved channels come first."), 0, 0},
         {ST_TOGGLE, N_("Show icons in the channel tree"), P_OFFINTNL(hex_gui_tab_icons), 0, 0, 0},
         {ST_TOGGLE, N_("Show dotted lines in the channel tree"), P_OFFINTNL(hex_gui_tab_dots), 0, 0, 0},
         {ST_TOGGLE, N_("Scroll mouse-wheel to change tabs"), P_OFFINTNL (hex_gui_tab_scrollchans), 0, 0, 0},
@@ -2394,7 +2398,8 @@ setup_apply (struct zoitechatprefs *pr)
         if (pr->hex_gui_tab_layout == 0 &&
                 strcmp (pr->hex_gui_tab_font, prefs.hex_gui_tab_font) != 0)
                 live_changes.chanview = TRUE;
-        if (DIFF (hex_gui_tab_sort))
+        if (DIFF (hex_gui_tab_sort) || DIFF (hex_gui_tab_sort_ignore_prefix) ||
+                DIFF (hex_gui_tab_remember_order))
                 live_changes.tab_resort = TRUE;
         if (DIFF (hex_gui_tab_trunc))
                 live_changes.tab_trunc = TRUE;
