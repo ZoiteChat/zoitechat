@@ -5,6 +5,7 @@
   "runtime-version": "50",
   "sdk": "org.gnome.Sdk",
   "command": "zoitechat",
+  "separate-locales": false,
   "finish-args": [
     "--share=ipc",
     "--socket=wayland",
