@@ -318,8 +318,9 @@ int xs_parse_distro(char *name)
 		fgets(release, bsize, fp);
 		g_snprintf(buffer, bsize, "Debian %s", release);
 	}
-	else if((fp = fopen("/etc/portage/make.conf", "r")) != NULL ||
-			(fp = fopen("/etc/make.conf", "r")) != NULL)
+   else if(g_file_test("/etc/gentoo-release", G_FILE_TEST_EXISTS) &&
+		((fp = fopen("/etc/portage/make.conf", "r")) != NULL ||
+		(fp = fopen("/etc/make.conf", "r")) != NULL))
 	{
 		char keywords[bsize];
 		while(fgets(buffer, bsize, fp) != NULL)
